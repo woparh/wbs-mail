@@ -9,7 +9,7 @@ export const LEGAL_ACCEPTED_KEY = "wbs-mail-legal-accepted";
 const POINTS = [
   "WBS Mail бесплатен, а его исходный код открыт на GitHub под лицензией MIT.",
   "Письма, вложения, ящики и настройки хранятся только на вашем устройстве.",
-  "Пароли и токены лежат в Windows Credential Manager; рекламы, аналитики и телеметрии нет.",
+  "Пароли и токены лежат в системном хранилище устройства (Windows Credential Manager или Android Keystore); рекламы, аналитики и телеметрии нет.",
   "Обновления на Windows приходят с GitHub Releases и проверяются по цифровой подписи.",
 ];
 

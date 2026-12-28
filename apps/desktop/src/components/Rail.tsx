@@ -28,6 +28,8 @@ interface RailProps {
   whatsNewOpen?: boolean;
   hasWhatsNew?: boolean;
   onOpenGithub: () => void;
+  syncing?: boolean;
+  onSync?: () => void;
 }
 
 export function Rail({
@@ -42,6 +44,8 @@ export function Rail({
   whatsNewOpen = false,
   hasWhatsNew = false,
   onOpenGithub,
+  syncing = false,
+  onSync,
 }: RailProps) {
   return (
     <nav className="panel rail" aria-label="Папки и действия">
@@ -93,6 +97,18 @@ export function Rail({
       <div className="rail-spacer" />
 
       <div className="rail-bottom">
+        {onSync && (
+          <button
+            type="button"
+            className="rail-btn rail-sync"
+            onClick={onSync}
+            disabled={syncing}
+            aria-label={syncing ? "Идёт синхронизация" : "Синхронизировать почту"}
+            title={syncing ? "Синхронизация…" : "Синхронизировать"}
+          >
+            <Icon name="refresh" size={20} className={syncing ? "spin" : undefined} />
+          </button>
+        )}
         <button
           type="button"
           className="rail-btn"

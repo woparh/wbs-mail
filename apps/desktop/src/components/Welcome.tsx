@@ -1,4 +1,5 @@
 import { Icon, LogoMark } from "../icons";
+import { secretStoreLabel } from "../platform";
 
 interface WelcomeProps {
   supported: boolean;
@@ -31,15 +32,11 @@ export function Welcome({ supported, supportNote, onConnect }: WelcomeProps) {
             <ul className="welcome-points">
               <li>
                 <Icon name="shield" size={16} />
-                <span>
-                  Пароли и токены хранятся в Windows Credential Manager, а не в базе писем.
-                </span>
+                <span>Пароли и токены хранятся в {secretStoreLabel}, а не в базе писем.</span>
               </li>
               <li>
                 <Icon name="layers" size={16} />
-                <span>
-                  Письма кешируются на компьютере — поиск и чтение работают даже без сети.
-                </span>
+                <span>Письма кешируются на устройстве — поиск и чтение работают даже без сети.</span>
               </li>
               <li>
                 <Icon name="check" size={16} />

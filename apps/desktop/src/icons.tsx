@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 export type IconName =
   | "inbox"
@@ -305,32 +305,42 @@ export function Wordmark({ tail = " Mail" }: { tail?: string }) {
 /** WBS Mail mark: a postmark ring with the W monogram and cancellation waves on the canon
  *  amethyst gradient tile. The same geometry is used for the desktop icon and Android launcher. */
 export function LogoMark({ size = 38 }: { size?: number }) {
+  // SVG paint servers are referenced by id. Several LogoMark instances can be mounted at once
+  // (the desktop rail, the Welcome hero, About) and the mobile layout hides the rail logo via
+  // `display: none`; duplicate ids then make the big logo reference gradients/clips inside a
+  // hidden SVG and render without its amethyst tile. Unique per-instance ids keep every mark
+  // self-contained on both desktop and Android.
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const bgId = `wbs-mail-logo-bg-${uid}`;
+  const shineId = `wbs-mail-logo-shine-${uid}`;
+  const glazeId = `wbs-mail-logo-glaze-${uid}`;
+  const clipId = `wbs-mail-logo-clip-${uid}`;
   return (
     <span className="logo-mark" style={{ width: size, height: size }} aria-hidden="true">
       <svg viewBox="0 0 48 48" width={size} height={size}>
         <defs>
-          <linearGradient id="wbs-mail-logo-bg" x1="0" y1="0" x2="1" y2="1">
+          <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="#c4a9ff" />
             <stop offset="0.46" stopColor="#8b5cf6" />
             <stop offset="1" stopColor="#22d3ee" />
           </linearGradient>
-          <radialGradient id="wbs-mail-logo-shine" cx="0.2" cy="0.1" r="0.6">
+          <radialGradient id={shineId} cx="0.2" cy="0.1" r="0.6">
             <stop offset="0" stopColor="#ffffff" stopOpacity="0.34" />
             <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
           </radialGradient>
-          <radialGradient id="wbs-mail-logo-glaze" cx="0.92" cy="0.97" r="0.95">
+          <radialGradient id={glazeId} cx="0.92" cy="0.97" r="0.95">
             <stop offset="0" stopColor="#05070f" stopOpacity="0.8" />
             <stop offset="0.55" stopColor="#0a0e1e" stopOpacity="0.26" />
             <stop offset="1" stopColor="#05070f" stopOpacity="0" />
           </radialGradient>
-          <clipPath id="wbs-mail-logo-clip">
+          <clipPath id={clipId}>
             <rect x="1.3125" y="1.3125" width="45.375" height="45.375" rx="11.4375" />
           </clipPath>
         </defs>
-        <g clipPath="url(#wbs-mail-logo-clip)">
-          <rect x="1" y="1" width="46" height="46" fill="url(#wbs-mail-logo-bg)" />
-          <rect x="1" y="1" width="46" height="46" fill="url(#wbs-mail-logo-shine)" />
-          <rect x="1" y="1" width="46" height="46" fill="url(#wbs-mail-logo-glaze)" />
+        <g clipPath={`url(#${clipId})`}>
+          <rect x="1" y="1" width="46" height="46" fill={`url(#${bgId})`} />
+          <rect x="1" y="1" width="46" height="46" fill={`url(#${shineId})`} />
+          <rect x="1" y="1" width="46" height="46" fill={`url(#${glazeId})`} />
         </g>
         <rect
           x="1.7"

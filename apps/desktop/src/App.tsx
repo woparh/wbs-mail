@@ -755,7 +755,7 @@ export default function App() {
     [clearSelection, notify, refreshAfterAction],
   );
 
-  const syncAll = useCallback(async () => {
+  const syncAll = useCallback(async (silent = false) => {
     if (syncing) return;
     setSyncing(true);
     try {
@@ -774,24 +774,59 @@ export default function App() {
       );
       handleArrivals(results.flatMap((item) => item.report?.new_arrivals ?? []));
       await refreshAfterAction();
-      if (failed.length > 0) {
-        notify(
-          "err",
-          `Не удалось синхронизировать ${failed.length} ${plural(failed.length, "ящик", "ящика", "ящиков")}: ${failed[0].error ?? "неизвестная ошибка"}`,
-        );
-      } else {
-        const parts = [
-          `Синхронизация завершена: новых писем — ${newMessages}`,
-          flushed > 0 ? `отправлено из очереди — ${flushed}` : null,
-        ].filter(Boolean);
-        notify("ok", parts.join(", "));
+      if (!silent) {
+        if (failed.length > 0) {
+          notify(
+            "err",
+            `Не удалось синхронизировать ${failed.length} ${plural(failed.length, "ящик", "ящика", "ящиков")}: ${failed[0].error ?? "неизвестная ошибка"}`,
+          );
+        } else {
+          const parts = [
+            `Синхронизация завершена: новых писем — ${newMessages}`,
+            flushed > 0 ? `отправлено из очереди — ${flushed}` : null,
+          ].filter(Boolean);
+          notify("ok", parts.join(", "));
+        }
       }
     } catch (error) {
-      notify("err", errorText(error));
+      if (!silent) notify("err", errorText(error));
     } finally {
       setSyncing(false);
     }
   }, [handleArrivals, notify, refreshAfterAction, syncing]);
+
+  const syncAllRef = useRef(syncAll);
+  syncAllRef.current = syncAll;
+  const syncAccountKey =
+    boot?.real_accounts_supported && boot.accounts.length > 0
+      ? boot.accounts.map((item) => item.account.id).join(",")
+      : "";
+  // Real mailboxes refresh on their own: right after launch, when the app returns to the
+  // foreground and periodically while it is open. Manual sync buttons still show a summary toast;
+  // background passes stay quiet so an offline phone does not repeat the same error every minute.
+  useEffect(() => {
+    if (!syncAccountKey) return;
+    let disposed = false;
+    const run = () => {
+      if (disposed || document.hidden) return;
+      void syncAllRef.current(true);
+    };
+    const first = window.setTimeout(run, 600);
+    const period = isAndroid ? 60_000 : 180_000;
+    const timer = window.setInterval(run, period);
+    const onVisible = () => {
+      if (!document.hidden) run();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      disposed = true;
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [syncAccountKey]);
 
   // ----- Attachments: file picker, Android picker and Explorer drag-and-drop -----
   const appendAttachments = useCallback(
@@ -1344,6 +1379,8 @@ export default function App() {
           whatsNewOpen={whatsNewOpen}
           hasWhatsNew={whatsNewSeen !== boot.version}
           onOpenGithub={() => void openGithub()}
+          syncing={syncing}
+          onSync={hasAccounts ? () => void syncAll() : undefined}
         />
 
         <TopBar

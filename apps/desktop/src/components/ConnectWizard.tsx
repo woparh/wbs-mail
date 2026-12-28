@@ -9,6 +9,7 @@ import {
 } from "react";
 import { api, errorText } from "../api";
 import { Icon } from "../icons";
+import { isAndroid, secretStoreLabel } from "../platform";
 import type {
   AuthKind,
   ConnectionSecurity,
@@ -597,9 +598,15 @@ export function ConnectWizard({
                 </button>
               </div>
 
-              {preset.auth_modes.length > 1 && (
+              {(isAndroid
+                ? preset.auth_modes.filter((mode) => mode === "app_password")
+                : preset.auth_modes
+              ).length > 1 && (
                 <div className="connect-modes" role="group" aria-label="Способ входа">
-                  {preset.auth_modes.map((mode) => (
+                  {(isAndroid
+                    ? preset.auth_modes.filter((mode) => mode === "app_password")
+                    : preset.auth_modes
+                  ).map((mode) => (
                     <button
                       key={mode}
                       type="button"
@@ -736,6 +743,16 @@ export function ConnectWizard({
                       <p>{preset.notes_ru}</p>
                     </div>
                   </>
+                ) : isAndroid ? (
+                  <div className="connect-note warn" role="note">
+                    <Icon name="alert" size={15} />
+                    <p>
+                      <strong>Вход через браузер на Android пока не поддерживается.</strong>{" "}
+                      {preset.auth_modes.includes("app_password")
+                        ? "Выберите «Пароль приложения» — вход по нему уже работает."
+                        : "Для этого сервиса это единственный способ входа, поэтому на Android он пока недоступен. Подключите ящик в Windows-версии или выберите другой сервис."}
+                    </p>
+                  </div>
                 ) : (
                   <>
                     <div className="connect-note">
@@ -835,8 +852,8 @@ export function ConnectWizard({
                   </div>
                 ) : (
                   <p className="connect-success-sub">
-                    Письма уже в единой ленте. Пароль или токены хранятся в системном хранилище
-                    Windows, а не в базе писем.
+                    Письма уже в единой ленте. Пароль или токены хранятся в системном хранилище{" "}
+                    {secretStoreLabel}, а не в базе писем.
                   </p>
                 )}
               </div>

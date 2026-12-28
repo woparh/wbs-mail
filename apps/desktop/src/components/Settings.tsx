@@ -9,6 +9,7 @@ import type { AccountOverview, Bootstrap } from "../types";
 import {
   isAndroid,
   openAndroidNotificationSettings,
+  secretStoreTitle,
   type NotificationPermissionState,
 } from "../platform";
 
@@ -277,8 +278,8 @@ export function Settings({
                       <Icon name="shield" size={16} />
                       <p>
                         <strong>Где хранятся доступы.</strong> Пароли приложений и OAuth-токены
-                        лежат в Windows Credential Manager («Диспетчер учётных данных»), а не в базе
-                        писем. При удалении ящика они стираются вместе с локальным кешем.
+                        лежат в {secretStoreTitle}, а не в базе писем. При удалении ящика они
+                        стираются вместе с локальным кешем.
                       </p>
                     </div>
                   </>
@@ -373,7 +374,7 @@ export function Settings({
                                   <strong>Удалить ящик {account.email}?</strong>
                                   <p>
                                     Письма из локального кеша, очередь отправки и сохранённый пароль
-                                    будут удалены с этого компьютера. На сервере почты письма
+                                    будут удалены с этого устройства. На сервере почты письма
                                     останутся.
                                   </p>
                                 </div>
@@ -419,9 +420,8 @@ export function Settings({
                       <Icon name="shield" size={16} />
                       <p>
                         <strong>Где хранятся доступы.</strong> Пароли приложений и OAuth-токены
-                        лежат в Windows Credential Manager («Диспетчер учётных данных»), а не в базе
-                        писем. При удалении ящика они стираются вместе с локальным кешем. Письма
-                        на сервере не затрагиваются.
+                        лежат в {secretStoreTitle}, а не в базе писем. При удалении ящика они
+                        стираются вместе с локальным кешем. Письма на сервере не затрагиваются.
                       </p>
                     </div>
                   </>

@@ -24,7 +24,7 @@
 
 ## Для разработчика: как выпустить новую версию
 
-1. Поднимите последнюю цифру версии: `0.1.2`, `0.1.3` и так далее — в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `apps/desktop/src-tauri/tauri.conf.json`.
+1. Поднимите последнюю цифру версии: `0.1.2`, `0.1.3` и так далее — в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `apps/desktop/src-tauri/tauri.conf.json`, а для Android — `versionName` и `versionCode` в `apps/desktop/src-tauri/gen/android/app/tauri.properties`.
 2. Допишите изменения в `apps/desktop/src/whatsNew.ts` (простым языком, сверху списка) и в `CHANGELOG.md`.
 3. Соберите NSIS-основу: `cd apps\desktop; npm run tauri build -- --bundles nsis` (приватный ключ на этом шаге не обязателен).
 4. Соберите и подпишите фирменный мастер. Задайте `TAURI_SIGNING_PRIVATE_KEY` (путь к ключу вне репозитория или его base64) и из корня выполните `node apps\desktop\installer\build-installer.mjs --out artifacts\WBS-Mail-<версия>-x64-setup.exe`. Скрипт подпишет внешний exe и положит рядом `.sig`.

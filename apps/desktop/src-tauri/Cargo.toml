@@ -1,6 +1,6 @@
 [package]
 name = "wbs-mail-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "WBS Mail — настольный почтовый клиент WopBlockStudio"
 authors = ["WopBlockStudio"]
 edition = "2021"
@@ -37,3 +37,9 @@ window-vibrancy = "0.8"
 wbs-mail-protocol = { path = "../../../crates/mail-protocol", features = ["keyring"] }
 # Auto-updates from GitHub Releases: signed NSIS updater packages (Windows desktop only).
 tauri-plugin-updater = "2"
+
+# Android: the engine talks to the Kotlin SecretStoreBridge through JNI. `ndk-context` is
+# initialized by tao with the JavaVM and application Context when the activity is created.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"

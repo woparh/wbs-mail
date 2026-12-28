@@ -1,4 +1,4 @@
-# Архитектура WBS Mail (0.1.1)
+# Архитектура WBS Mail (0.1.2)
 
 Краткая и актуальная карта проекта. История решений по версиям — в репозитории разработки; здесь только то, как всё устроено сейчас.
 
@@ -63,7 +63,11 @@
 ## Android
 
 - Оболочка Tauri Android + `MainActivity.kt`: системные панели, уведомления, выбор файлов, открытие разрешённых ссылок, аппаратная кнопка «Назад».
-- Системное хранилище секретов (Android Keystore) ещё не подключено, поэтому `real_accounts_supported = false`: приложение показывает экран знакомства с пояснением, а настройки, «Что нового» и документы доступны.
+- На Android работает тот же реальный движок, что и на Windows (`wbs-mail.sqlite3` в приватной папке приложения): подключение по паролю приложения, IMAP/SMTP, синхронизация, чтение, поиск и отправка.
+- Секреты хранит `AndroidSecretStore` (`apps/desktop/src-tauri/src/android_secrets.rs`) — реализация `SecretStore` поверх JNI-моста `SecretStoreBridge.kt` (`gen/android/app/src/main/java/ru/wopblockstudio/mail/`). Ключ AES-256-GCM создаётся в AndroidKeyStore и не экспортируется; в приватных SharedPreferences `wbs_mail_secrets` пишется только `Base64(IV):Base64(шифртекст)`. Класс моста загружается через `Context.getClassLoader()` и кэшируется глобальной ссылкой JNI, `ndk-context` даёт `JavaVM` и `Context` на рабочих потоках Tauri.
+- Вход через браузер (OAuth) на Android пока не поддерживается: `list_provider_presets` принудительно отдаёт `oauth_ready = false`, мастер подключения скрывает переключатель OAuth и показывает пояснение (для Outlook — что на Android он недоступен, нужен Windows или другой сервис).
+- На Android почта обновляется сама: при запуске, при возвращении в приложение и раз в минуту, пока оно открыто (на Windows — раз в 3 минуты); в нижней панели `Rail` есть кнопка синхронизации.
+- Секреты не попадают в SQLite и журналы; при удалении ящика `Engine::remove_account` стирает запись из хранилища через тот же мост.
 - Интерфейс на Android — непрозрачный фон-аврора; эффекты жидкого стекла включаются только для `html[data-platform="windows"]`.
 
 ## Безопасность интерфейса
@@ -87,7 +91,7 @@ npm run tauri build      # NSIS-основа → target\release\bundle\nsis
 
 # фирменный мастер установки WPF вокруг NSIS и подпись внешнего exe
 $env:TAURI_SIGNING_PRIVATE_KEY = '<путь к ключу или base64>'
-node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.1-x64-setup.exe
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.2-x64-setup.exe
 
 # Android (JDK 21, Android SDK/NDK); выравнивание под 16-килобайтные страницы памяти
 $env:RUSTFLAGS = '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384'
@@ -96,7 +100,7 @@ npm run tauri android build -- --debug --apk --target aarch64               # о
 npm run tauri android build -- --debug --apk --target x86_64                # только эмулятор
 ```
 
-Релиз `v0.1.1`: установщик Windows, `.sig`, `latest.json`, универсальный APK (arm64 + armv7 + x86_64), отдельные arm64 и x86_64 APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml` и `tauri.conf.json`.
+Текущая версия — **0.1.2** (Android: реальные ящики по паролю приложения, Android Keystore, автосинхронизация; исправлен цветной логотип). Предыдущий публичный релиз `v0.1.1` содержал установщик Windows, `.sig`, `latest.json`, универсальный APK (arm64 + armv7 + x86_64), отдельные arm64 и x86_64 APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties`.
 
 Публикуемые debug-APK — это собранный Tauri APK, из которого убраны отладочные символы нативных библиотек: каждая `lib/<abi>/libwbs_mail_desktop_lib.so` распаковывается, обрабатывается `llvm-strip --strip-debug` из NDK 27 (220 МБ → ~43 МБ на ABI), возвращается в APK без сжатия (`ZIP_STORED`), после чего APK заново выравнивается и подписывается:
 

@@ -4,6 +4,12 @@ import { invoke } from "@tauri-apps/api/core";
 export const isAndroid: boolean =
   typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 
+/** Where mailbox secrets are kept: Windows Credential Manager or Android Keystore. */
+export const secretStoreLabel = isAndroid ? "Android Keystore" : "Windows Credential Manager";
+export const secretStoreTitle = isAndroid
+  ? "Android Keystore"
+  : "Windows Credential Manager («Диспетчер учётных данных»)";
+
 export type NotificationPermissionState = "granted" | "prompt" | "denied";
 
 /** Payload of one branded "new mail" notification rendered by MainActivity. */

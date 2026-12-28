@@ -1,10 +1,10 @@
 //! WBS Mail desktop shell: Tauri commands over the headless `wbs-mail-sync` engine.
 //!
 //! On Windows the app runs the persistent engine on IMAP/SMTP with passwords and OAuth tokens in
-//! Windows Credential Manager. A fresh install starts with no accounts and invites the user to
-//! connect a mailbox; removing the last mailbox simply returns to that welcome screen. Other
-//! platforms (Android) do not have a secret store yet and show the platform note instead of
-//! fictional mail.
+//! Windows Credential Manager; on Android the same engine stores them encrypted by Android
+//! Keystore. A fresh install starts with no accounts and invites the user to connect a mailbox;
+//! removing the last mailbox simply returns to that welcome screen. Other platforms without a
+//! secret store show the platform note instead of fictional mail.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -45,6 +45,9 @@ const REAL_KEYRING_SERVICE: &str = "wbs-mail";
 const OAUTH_CALLBACK_TIMEOUT: StdDuration = StdDuration::from_secs(300);
 const REAL_SUPPORT_NOTE_NON_WINDOWS: &str = "Подключение почтовых ящиков пока доступно только в Windows: на Android системное хранилище секретов ещё не подключено. Следите за обновлениями в GitHub Releases.";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(target_os = "android")]
+mod android_secrets;
 
 /// Attachment limits shared by the native file reader (drag-and-drop) and the send command.
 pub const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
@@ -426,10 +429,12 @@ fn friendly_connect_message(raw: &str, auth_kind: AuthKind) -> String {
 
 fn friendly_store_message(raw: &str) -> String {
     let lower = raw.to_ascii_lowercase();
-    if lower.contains("keyring") || lower.contains("secret store") {
-        format!(
-            "Не удалось сохранить пароль в системном хранилище Windows (Credential Manager): {raw}"
-        )
+    #[cfg(target_os = "android")]
+    let store_name = "Android Keystore";
+    #[cfg(not(target_os = "android"))]
+    let store_name = "Windows (Credential Manager)";
+    if lower.contains("keyring") || lower.contains("secret store") || lower.contains("keystore") {
+        format!("Не удалось сохранить пароль в системном хранилище {store_name}: {raw}")
     } else {
         format!("Не удалось сохранить ящик: {raw}")
     }
@@ -1323,10 +1328,15 @@ fn list_provider_presets() -> Vec<ProviderPresetView> {
         .iter()
         .map(|preset| {
             let (oauth_ready, oauth_env) = match preset.oauth_provider {
-                Some(provider) => (
-                    OAuthConfig::for_provider(provider).is_ok(),
-                    Some(provider.env_client_id().to_string()),
-                ),
+                Some(provider) => {
+                    // Android connects mailboxes with app passwords for now: the browser OAuth
+                    // loopback flow is desktop-only, so never advertise OAuth as ready on phones.
+                    #[cfg(target_os = "android")]
+                    let oauth_ready = false;
+                    #[cfg(not(target_os = "android"))]
+                    let oauth_ready = OAuthConfig::for_provider(provider).is_ok();
+                    (oauth_ready, Some(provider.env_client_id().to_string()))
+                }
                 None => (false, None),
             };
             ProviderPresetView {
@@ -1569,11 +1579,15 @@ fn oauth_cancel(state: State<'_, AppState>, flow_id: String) -> Result<(), Strin
     Ok(())
 }
 
-/// Builds the persistent real-account engine (Windows Credential Manager + IMAP/SMTP).
-#[cfg(windows)]
+/// Builds the persistent real-account engine (Windows Credential Manager / Android Keystore +
+/// IMAP/SMTP).
+#[cfg(any(windows, target_os = "android"))]
 fn build_real_engine(db_path: &PathBuf) -> Result<Arc<Engine>, Box<dyn std::error::Error>> {
     let store = Store::open(db_path)?;
+    #[cfg(windows)]
     let secrets: SharedSecretStore = Arc::new(KeyringSecretStore::new(REAL_KEYRING_SERVICE));
+    #[cfg(target_os = "android")]
+    let secrets: SharedSecretStore = Arc::new(android_secrets::AndroidSecretStore::new());
     Ok(Arc::new(Engine::new(
         store,
         secrets,
@@ -1610,7 +1624,7 @@ pub fn run() {
             }
             let mut real_engine: Option<Arc<Engine>> = None;
             let mut real_support_note: Option<String> = None;
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "android"))]
             {
                 match build_real_engine(&dir.join(REAL_DB_FILE)) {
                     Ok(engine) => real_engine = Some(engine),
@@ -1622,7 +1636,7 @@ pub fn run() {
                     }
                 }
             }
-            #[cfg(not(windows))]
+            #[cfg(not(any(windows, target_os = "android")))]
             {
                 real_support_note = Some(REAL_SUPPORT_NOTE_NON_WINDOWS.to_string());
             }
