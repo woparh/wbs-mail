@@ -69,6 +69,8 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     applyImmersiveMode()
+    // If the user granted "install unknown apps" for WBS Mail, open the system installer now.
+    ApkUpdateBridge.resumePending(this)
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -458,30 +460,20 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun openUrl(url: String) {
       val trimmed = url.trim()
-      val exactPages = listOf(
-        "https://myaccount.google.com/apppasswords",
-        "https://id.yandex.ru/security/app-passwords",
-        "https://account.mail.ru/user/2-step-auth/passwords/",
-        "https://account.apple.com/",
-        "https://login.yahoo.com/account/security",
-      )
-      val projectPages = listOf(
-        "https://github.com/woparh/wbs-mail",
-        "https://wopblockstudio.ru",
-      )
-      val allowed = exactPages.any {
-        trimmed == it || trimmed.startsWith("$it?") || trimmed.startsWith("$it#")
-      } || projectPages.any {
-        trimmed == it ||
-          trimmed.startsWith("$it/") ||
-          trimmed.startsWith("$it?") ||
-          trimmed.startsWith("$it#")
-      }
-      if (!allowed) return
+      val uri =
+        try {
+          Uri.parse(trimmed)
+        } catch (_: Exception) {
+          return
+        }
+      // Only web links leave the app: links from letters, GitHub/releases and OAuth help pages.
+      // Any other scheme (file:, content:, intent:, javascript: …) is refused.
+      val scheme = uri.scheme?.lowercase()
+      if ((scheme != "http" && scheme != "https") || uri.host.isNullOrEmpty()) return
       runOnUiThread {
         try {
           startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
           )
         } catch (_: Exception) {
           // No browser activity on the device: nothing else to do.

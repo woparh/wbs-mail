@@ -7,7 +7,6 @@ import { api, errorText } from "./api";
 import {
   GITHUB_RELEASES_ALL_URL,
   GITHUB_RELEASES_URL,
-  GITHUB_REPO_URL,
   androidNotificationPermission,
   isAndroid,
   onAndroidFilesPicked,
@@ -47,10 +46,9 @@ import { applyAppLogo } from "./appIcon";
 import { applyWbsGlass, normalizeWbsGlass, setWbsGlassMaximized } from "./wbsglass";
 import { TitleBar } from "./components/TitleBar";
 import { Rail, type HubTab } from "./components/Rail";
-import { StarBanner } from "./components/HubChrome";
 import { TopBar } from "./components/TopBar";
 import { Welcome } from "./components/Welcome";
-import { MessageList, type ListFilter } from "./components/MessageList";
+import { MessageList, type BulkMailAction, type ListFilter } from "./components/MessageList";
 import { Reader } from "./components/Reader";
 import { Compose, type ComposeSeed } from "./components/Compose";
 import { ConnectWizard } from "./components/ConnectWizard";
@@ -191,7 +189,7 @@ export default function App() {
   const [whatsNewUnseen, setWhatsNewUnseen] = useState(false);
   const whatsNewSeenRef = useRef(whatsNewSeen);
   whatsNewSeenRef.current = whatsNewSeen;
-  // ----- Auto-update (Windows) + one-time «what's new after update» dialog -----
+  // ----- Auto-update (Windows installer / Android APK) + one-time «what's new after update» dialog -----
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckState>({
@@ -203,6 +201,7 @@ export default function App() {
   const [updatePhase, setUpdatePhase] = useState<UpdatePhase>("idle");
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateHint, setUpdateHint] = useState<string | null>(null);
   const [afterUpdateVersion, setAfterUpdateVersion] = useState<string | null>(null);
   const composeRef = useRef<ComposeSeed | null>(compose);
   composeRef.current = compose;
@@ -1027,6 +1026,64 @@ export default function App() {
     [clearSelection, notify, refreshAfterAction],
   );
 
+  /** Applies one action («прочитано», «в архив», «в корзину») to every selected letter. */
+  const bulkAction = useCallback(
+    async (action: BulkMailAction, messages: MessageSummary[]) => {
+      if (messages.length === 0) return;
+      let ok = 0;
+      let failed = 0;
+      for (const message of messages) {
+        try {
+          if (action === "read") {
+            await api.setSeen(message.id, message.mailbox_id, true);
+          } else if (action === "unread") {
+            await api.setSeen(message.id, message.mailbox_id, false);
+          } else if (action === "archive") {
+            await api.archive(message.id, message.mailbox_id);
+          } else {
+            const permanent = role === "trash" || message.mailbox_role === "trash";
+            if (permanent) await api.deleteForever(message.id, message.mailbox_id);
+            else await api.trash(message.id, message.mailbox_id);
+          }
+          ok += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      const picked = new Set(messages.map((message) => message.id));
+      if (
+        (action === "archive" || (action === "trash" && role === "trash")) &&
+        selectedRef.current &&
+        picked.has(selectedRef.current.id)
+      ) {
+        clearSelection();
+      }
+      const noun = (n: number) => plural(n, "письмо", "письма", "писем");
+      const done =
+        action === "read"
+          ? `Отмечено прочитанным: ${ok} ${noun(ok)}`
+          : action === "unread"
+            ? `Отмечено непрочитанным: ${ok} ${noun(ok)}`
+            : action === "archive"
+              ? `Перемещено в архив: ${ok} ${noun(ok)}`
+              : role === "trash"
+                ? `Удалено навсегда: ${ok} ${noun(ok)}`
+                : `Перемещено в корзину: ${ok} ${noun(ok)}`;
+      if (failed > 0) {
+        notify(
+          "err",
+          ok > 0
+            ? `${done}. Не удалось обработать ${failed} ${noun(failed)}`
+            : `Не удалось обработать ${failed} ${noun(failed)}`,
+        );
+      } else {
+        notify("ok", done);
+      }
+      await refreshAfterAction();
+    },
+    [clearSelection, notify, refreshAfterAction, role],
+  );
+
   const syncAll = useCallback(async (silent = false) => {
     if (syncing) return;
     setSyncing(true);
@@ -1219,14 +1276,6 @@ export default function App() {
     setLegalAccepted(true);
   }, [persistPrefs]);
 
-  const openGithub = useCallback(async () => {
-    try {
-      await openExternalUrl(GITHUB_REPO_URL);
-    } catch (error) {
-      notify("err", errorText(error));
-    }
-  }, [notify]);
-
   const openReleases = useCallback(async () => {
     try {
       await openExternalUrl(GITHUB_RELEASES_URL);
@@ -1248,7 +1297,6 @@ export default function App() {
    *  last check time / error. */
   const checkUpdates = useCallback(
     async (manual: boolean): Promise<UpdateInfo | null> => {
-      if (isAndroid) return null;
       setCheckingUpdate(true);
       try {
         const info = await api.checkForUpdate();
@@ -1257,6 +1305,7 @@ export default function App() {
         if (info.available) {
           setUpdateError(null);
           setUpdateProgress(null);
+          setUpdateHint(null);
           setUpdatePhase("idle");
           const latest = String(info.version ?? "");
           const seen = readStored(UPDATE_DLG_SEEN_KEY, "");
@@ -1284,7 +1333,6 @@ export default function App() {
 
   const downloadUpdate = useCallback(async () => {
     if (
-      isAndroid ||
       updatePhase === "downloading" ||
       updatePhase === "verifying" ||
       updatePhase === "installing"
@@ -1292,6 +1340,7 @@ export default function App() {
       return;
     }
     setUpdateError(null);
+    setUpdateHint(null);
     setUpdateProgress({ phase: "downloading", downloaded: 0, total: null });
     setUpdatePhase("downloading");
     try {
@@ -1305,19 +1354,31 @@ export default function App() {
   }, [updatePhase]);
 
   const installUpdate = useCallback(async () => {
-    if (isAndroid || updatePhase === "installing") return;
+    if (updatePhase === "installing") return;
     setUpdateError(null);
+    setUpdateHint(null);
     setUpdatePhase("installing");
     setUpdateProgress({ phase: "installing", downloaded: 0, total: null });
     try {
-      await api.installDownloadedUpdate();
+      const result = await api.installDownloadedUpdate();
+      if (isAndroid) {
+        // Android's system installer runs outside the app: bring the dialog back to a calm
+        // "ready" state with a hint, so a cancelled install can be retried without reloading.
+        setUpdatePhase("ready");
+        setUpdateProgress(null);
+        setUpdateHint(
+          result === "settings"
+            ? "Разрешите установку приложений для WBS Mail в открывшихся настройках и вернитесь — системный установщик откроется сам."
+            : "Системный установщик открыт. Подтвердите установку в Android — WBS Mail обновится и запустится заново.",
+        );
+      }
       // On Windows the signed NSIS installer starts and the app exits; the new version
       // reopens automatically with the one-time «Обновление установлено» dialog.
     } catch (error) {
       setUpdateError(errorText(error));
       setUpdatePhase("error");
     }
-  }, [updatePhase]);
+  }, [isAndroid, updatePhase]);
 
   const closeUpdateDialog = useCallback(() => {
     if (updatePhase === "downloading" || updatePhase === "verifying" || updatePhase === "installing") {
@@ -1326,6 +1387,7 @@ export default function App() {
     if (updateInfo?.version) writeStored(UPDATE_DLG_SEEN_KEY, String(updateInfo.version));
     setUpdateOpen(false);
     setUpdateError(null);
+    setUpdateHint(null);
     setUpdateProgress(null);
     setUpdatePhase("idle");
   }, [updateInfo?.version, updatePhase]);
@@ -1347,7 +1409,7 @@ export default function App() {
       persistPrefs({ last_run_version: current });
       if (lastRun && lastRun !== current) setAfterUpdateVersion(current);
     }
-    if (startupCheckedRef.current || isAndroid) return;
+    if (startupCheckedRef.current) return;
     startupCheckedRef.current = true;
     const timer = window.setTimeout(() => {
       void checkUpdatesRef.current(false);
@@ -1355,9 +1417,10 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [boot, persistPrefs, prefsReady]);
 
-  // Windows updater progress events (downloading bytes / verifying / installing phase).
+  // Update progress events (downloading bytes / verifying / installing phase). Both the Windows
+  // updater and the Android APK download emit `mail:update-progress`, so the dialog shows real
+  // bytes on Android too instead of staying at 0 KB.
   useEffect(() => {
-    if (isAndroid) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     listen<UpdateProgress>("mail:update-progress", (event) => {
@@ -1619,9 +1682,17 @@ export default function App() {
     [notify, refreshAfterAction],
   );
 
+  /** Opens a link from a letter in the system browser (http/https only; never inside the app). */
   const onExternalLink = useCallback(
     (href: string) => {
-      notify("info", `Ссылка из письма не открыта: ${href}`);
+      const url = href.trim();
+      if (!/^https?:\/\//i.test(url)) {
+        notify("info", `Ссылка из письма не открыта: ${url}`);
+        return;
+      }
+      void openExternalUrl(url).catch((error) => {
+        notify("err", `Не удалось открыть ссылку: ${errorText(error)}`);
+      });
     },
     [notify],
   );
@@ -1703,8 +1774,6 @@ export default function App() {
         />
 
         <main className={`content${tab === "mail" ? " content--mail" : ""}`}>
-          <StarBanner onOpenGithub={() => void openGithub()} />
-
           {tab === "mail" && (
             <div className="mail-page">
               {updateInfo?.available && (
@@ -1763,6 +1832,7 @@ export default function App() {
                       onToggleCollapse={() => setCollapseThreads((value) => !value)}
                       onSelect={(message) => void selectMessage(message)}
                       onToggleStar={(message) => void toggleStar(message)}
+                      onBulkAction={(action, messages) => bulkAction(action, messages)}
                       onLoadMore={() => void loadMore()}
                       accounts={boot.accounts}
                       accountFilter={accountFilter}
@@ -1906,6 +1976,8 @@ export default function App() {
           phase={updatePhase}
           progress={updateProgress}
           error={updateError}
+          hint={updateHint}
+          isAndroid={isAndroid}
           onDownload={() => void downloadUpdate()}
           onInstall={() => void installUpdate()}
           onOpenReleasePage={() => void openReleases()}

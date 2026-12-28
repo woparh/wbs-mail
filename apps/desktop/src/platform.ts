@@ -53,7 +53,7 @@ interface AndroidBridge {
   consumePendingNotificationTap?(): string | null;
   /** Opens the system document picker (multiple files) for compose attachments. */
   pickFiles?(): void;
-  /** Opens an allow-listed https page (GitHub / WBS / official app-password pages). */
+  /** Opens an http(s) page (a link from a letter, GitHub / WBS / OAuth help) in the system browser. */
   openUrl?(url: string): void;
 }
 
@@ -80,7 +80,7 @@ export async function fetchGithubStars(): Promise<number | null> {
   }
 }
 
-/** Opens a project GitHub page in the system browser (native bridge on Android, Rust allow-list on desktop). */
+/** Opens an external http(s) page in the system browser (native bridge on Android, Rust command on desktop). */
 export async function openExternalUrl(url: string): Promise<void> {
   if (isAndroid) {
     const bridge = androidBridge();

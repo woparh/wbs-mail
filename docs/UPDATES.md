@@ -18,9 +18,14 @@
 
 ## Android
 
-На Android новая версия ставится вручную: скачайте APK со страницы релизов GitHub и установите поверх текущей версии — настройки сохранятся. В «Настройки → О программе» есть кнопка «Релизы для Android на GitHub», а в окне «Что нового» — кнопка «Релизы для Android».
+Начиная с версии 0.1.7 WBS Mail обновляется сам, как и на Windows:
 
-Для телефона берите `wbs-mail-<версия>-universal-debug.apk` (arm64-v8a + armeabi-v7a + x86_64) или `arm64-v8a`, если уверены в архитектуре. `x86_64` предназначен только для эмулятора. Сообщение Android «Приложение не установлено, так как оно несовместимо с вашим телефоном» означает несовпадение архитектуры APK; универсальный APK решает эту проблему. APK собираются с `RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"` и проверяются `zipalign -c -P 16` для 16-килобайтных страниц памяти Android 15/16. Если на телефоне осталась старая тестовая сборка с versionCode больше 1001, удалите её перед установкой.
+- При запуске и вручную («Настройки → О программе → Проверить обновления», а также в окне «Что нового») приложение читает манифест `android.json` из последнего релиза GitHub: `{ version, notes?, date?, url, size?, sha256 }`.
+- Если версия новее установленной, окно обновления показывает список изменений и кнопку «Обновить»: APK скачивается с GitHub в папку обновлений приложения, SHA-256 сверяется с манифестом, ссылка допускается только с `github.com/woparh/wbs-mail/releases/download/`.
+- «Установить» открывает системный установщик Android. Один раз Android попросит разрешить установку из WBS Mail (экран «Установка неизвестных приложений» → WBS Mail → «Разрешить из этого источника»); после возврата в приложение установщик откроется сам. Финальное подтверждение установки Android всё равно показывает сам.
+- Если GitHub недоступен или интернета нет, приложение молчит и продолжает работать.
+
+Для Android выкладывается один универсальный APK — `wbs-mail-<версия>-universal.apk` (arm64-v8a + armeabi-v7a + x86_64): он подходит любому телефону, планшету и эмулятору, поэтому отдельные ABI-APK в релиз не нужны. В 0.1.6 APK были debug-сборкой с суффиксом `-debug`; начиная с 0.1.7 это release-сборка, подписанная тем же ключом (устанавливается поверх 0.1.5/0.1.6 с сохранением данных). Обновление с 0.1.7 на следующую версию ставится уже из приложения. APK собираются с `RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"` и проверяются `zipalign -c -P 16` для 16-килобайтных страниц памяти Android 15/16. Если на телефоне осталась старая тестовая сборка с versionCode больше 1007, удалите её перед установкой.
 
 ## Для разработчика: как выпустить новую версию
 
@@ -29,5 +34,6 @@
 3. Соберите NSIS-основу: `cd apps\desktop; npm run tauri build -- --bundles nsis` (приватный ключ на этом шаге не обязателен).
 4. Соберите и подпишите фирменный мастер. Задайте `TAURI_SIGNING_PRIVATE_KEY` (путь к ключу вне репозитория или его base64) и из корня выполните `node apps\desktop\installer\build-installer.mjs --out artifacts\WBS-Mail-<версия>-x64-setup.exe`. Скрипт подпишет внешний exe и положит рядом `.sig`.
 5. Сформируйте `latest.json`: `version`, `notes`, `pub_date`, ссылка `releases/download/v<версия>/WBS-Mail-<версия>-x64-setup.exe` и содержимое `.sig` в `signature`.
-6. Загрузите установщик, `.sig`, `latest.json` и APK для Android в новый GitHub Release с тегом `v<версия>`.
-7. Проверьте, что манифест `latest.json` открывается по адресу `https://github.com/woparh/wbs-mail/releases/latest/download/latest.json` и что подпись в нём совпадает с `.sig`.
+6. Соберите universal APK без `WBS_MAIL_ANDROID_MANIFEST_URL` (release, один target-набор `aarch64 armv7 x86_64`), выровняйте и подпишите тем же `debug.keystore` — получится `wbs-mail-<версия>-universal.apk`. Сформируйте `android.json`: `version`, `date`, `notes`, `url` = `https://github.com/woparh/wbs-mail/releases/download/v<версия>/wbs-mail-<версия>-universal.apk`, `size` и `sha256` файла.
+7. Загрузите установщик, `.sig`, `latest.json`, `android.json` и `wbs-mail-<версия>-universal.apk` в новый GitHub Release с тегом `v<версия>`.
+8. Проверьте, что манифесты `latest.json` и `android.json` открываются по адресу `https://github.com/woparh/wbs-mail/releases/latest/download/<имя>`, подпись в `latest.json` совпадает с `.sig`, а `sha256` в `android.json` — с APK.

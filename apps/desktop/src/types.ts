@@ -321,10 +321,10 @@ export interface UpdateInfo {
   date: string | null;
 }
 
-/** Progressive phases of the Windows updater, mirroring WBS Kit. */
+/** Progressive phases of the updater, mirroring WBS Kit (Windows installer and Android APK). */
 export type UpdatePhase = "idle" | "downloading" | "verifying" | "ready" | "installing" | "error";
 
-/** Progress event emitted by the Windows updater while downloading/verifying/installing. */
+/** Progress event emitted by the updater while downloading/verifying/installing. */
 export interface UpdateProgress {
   phase: "downloading" | "verifying" | "installing";
   downloaded: number;

@@ -112,13 +112,21 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   z-index: 0;
 }
 .snow-layer i {
+  /* Compositor-friendly snow: the layer is one tile taller than the viewport, sits
+     one tile above it and slides down by exactly one tile per loop (the repeating
+     background makes the loop seamless). Animating transform avoids a full-screen
+     repaint of three gradient layers every frame (background-position was the old way). */
   position: absolute;
-  inset: -50%;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: calc(-1 * var(--snow-size, 260px));
   background-repeat: repeat;
   animation: snowFall linear infinite;
-  will-change: background-position;
+  will-change: transform;
 }
 .snow-layer i:nth-child(1) {
+  --snow-size: 260px;
   opacity: 0.85;
   animation-duration: 16s;
   background-image:
@@ -129,6 +137,7 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   background-size: 260px 260px;
 }
 .snow-layer i:nth-child(2) {
+  --snow-size: 420px;
   opacity: 0.62;
   animation-duration: 26s;
   background-image:
@@ -138,6 +147,7 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   background-size: 420px 420px;
 }
 .snow-layer i:nth-child(3) {
+  --snow-size: 560px;
   opacity: 0.5;
   animation-duration: 38s;
   background-image:
@@ -146,8 +156,8 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   background-size: 560px 560px;
 }
 @keyframes snowFall {
-  from { background-position: 0 0, 0 0, 0 0, 0 0; }
-  to { background-position: 0 260px, 0 260px, 0 260px, 0 260px; }
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, var(--snow-size, 260px), 0); }
 }
 :root[data-theme="light"] .snow-layer {
   opacity: 0.35;
@@ -2308,6 +2318,32 @@ html[data-platform="android"] .hub-root .rail-fab {
 html[data-platform="android"] .hub-root .rail {
   left: calc(8px + env(safe-area-inset-left, 0px));
   right: calc(8px + env(safe-area-inset-right, 0px));
+}
+
+/* Android performance: mobile WebView cannot afford live backdrop blur under every
+   glass panel while the list scrolls, nor an endless animated blur/aurora background.
+   Drop backdrop-filter on Android and keep the glass readable with a denser fill. */
+html[data-platform="android"] {
+  --glass: rgba(15, 20, 40, 0.86);
+  --glass-strong: rgba(14, 20, 42, 0.94);
+}
+html[data-platform="android"][data-theme="light"] {
+  --glass: rgba(255, 255, 255, 0.86);
+  --glass-strong: rgba(255, 255, 255, 0.95);
+}
+html[data-platform="android"],
+html[data-platform="android"] body,
+html[data-platform="android"] *,
+html[data-platform="android"] *::before,
+html[data-platform="android"] *::after {
+  backdrop-filter: none !important;
+}
+html[data-platform="android"] .hub-root.app-bg::after {
+  animation: none !important;
+}
+html[data-platform="android"] .sheen > .sheen-line::after {
+  animation: none !important;
+  display: none;
 }
 
 /* ── светлая тема: пастельные иконки не сливаются со стеклом ─────── */

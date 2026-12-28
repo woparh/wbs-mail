@@ -108,6 +108,8 @@ const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(target_os = "android")]
 mod android_secrets;
+#[cfg(target_os = "android")]
+mod android_update;
 
 /// Attachment limits shared by the native file reader (drag-and-drop) and the send command.
 pub const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
@@ -129,6 +131,12 @@ struct PendingUpdate {
     bytes: Vec<u8>,
 }
 
+/// Downloaded and checksum-verified Android APK waiting for the user to confirm installation.
+#[cfg(target_os = "android")]
+struct PendingAndroidUpdate {
+    path: PathBuf,
+}
+
 /// Shared application state managed by Tauri.
 pub struct AppState {
     /// Persistent account engine. Present on Windows only: secrets live in Credential Manager.
@@ -142,6 +150,8 @@ pub struct AppState {
     quitting: AtomicBool,
     #[cfg(windows)]
     pending_update: Mutex<Option<PendingUpdate>>,
+    #[cfg(target_os = "android")]
+    pending_apk: Mutex<Option<PendingAndroidUpdate>>,
 }
 
 impl AppState {
@@ -555,7 +565,10 @@ fn is_blocked_ipv4(v4: Ipv4Addr) -> bool {
         || o[0] == 0 // 0.0.0.0/8 "this network"
         || (o[0] == 100 && (o[1] & 0xc0) == 64) // 100.64.0.0/10 carrier-grade NAT
         || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0.0/24 IETF protocol assignments
-        || (o[0] == 198 && (o[1] == 18 || o[1] == 19)) // 198.18.0.0/15 benchmarking
+        // 198.18.0.0/15 (benchmarking) is deliberately NOT blocked: VPN clients with a TUN
+        // interface and fake-IP DNS (sing-box, Clash, Amnezia, …) resolve every tunneled site,
+        // including image CDNs, to 198.18.x.x. Blocking it made all letter images fail to load
+        // for such users while the addresses still route only through the user's own tunnel.
         || o[0] >= 224 // multicast 224.0.0.0/4 and reserved 240.0.0.0/4
 }
 
@@ -616,6 +629,24 @@ fn validate_image_url(raw: &str) -> Result<reqwest::Url, String> {
     Ok(url)
 }
 
+/// Picks a connectable public address: local/private/link-local answers are skipped individually
+/// (a host may return both a public and a local address), and IPv4 is preferred because many
+/// home networks resolve AAAA records without actually routing IPv6.
+fn pick_public_address(addrs: &[SocketAddr]) -> Result<SocketAddr, String> {
+    let mut public = addrs.iter().filter(|addr| !is_blocked_ip(addr.ip()));
+    let first = public.next().ok_or_else(|| {
+        "адрес изображения ведёт в локальную или служебную сеть — загрузка отключена".to_string()
+    })?;
+    if first.is_ipv4() {
+        return Ok(*first);
+    }
+    Ok(addrs
+        .iter()
+        .find(|addr| addr.is_ipv4() && !is_blocked_ip(addr.ip()))
+        .unwrap_or(first)
+        .to_owned())
+}
+
 async fn resolve_public_address(host: &str, port: u16) -> Result<SocketAddr, String> {
     let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
         .await
@@ -624,12 +655,7 @@ async fn resolve_public_address(host: &str, port: u16) -> Result<SocketAddr, Str
     if addrs.is_empty() {
         return Err("не удалось найти сервер изображения".into());
     }
-    if addrs.iter().any(|addr| is_blocked_ip(addr.ip())) {
-        return Err(
-            "адрес изображения ведёт в локальную или служебную сеть — загрузка отключена".into(),
-        );
-    }
-    Ok(addrs[0])
+    pick_public_address(&addrs)
 }
 
 async fn fetch_remote_image_inner(raw: &str) -> Result<String, String> {
@@ -696,15 +722,8 @@ async fn fetch_remote_image_inner(raw: &str) -> Result<String, String> {
                 return Err("изображение слишком большое (больше 8 МБ)".into());
             }
         }
-        let header_mime = response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("")
-            .to_string();
-        if !header_mime.trim().is_empty() && image_mime_from_header(&header_mime).is_none() {
-            return Err("сервер вернул не изображение".into());
-        }
+        // No Content-Type gate here: CDNs often serve pictures as application/octet-stream.
+        // The type is decided strictly by magic bytes below, so HTML/JS cannot pass as an image.
         let mut bytes: Vec<u8> = Vec::new();
         while let Some(chunk) = response
             .chunk()
@@ -1088,40 +1107,31 @@ async fn save_and_sync_account(
     }
 }
 
-/// Only the project's own GitHub pages, release downloads, the WBS website and the official
-/// app-password pages of the supported mail services may be opened from the UI. Keeps a
-/// compromised web view from launching arbitrary URLs via the shell.
+/// Links from letters, the OAuth/about pages and update prompts are opened by the system browser.
+/// Only `http`/`https` URLs with a real host are allowed: a shell handler must never receive
+/// `file:`, `javascript:`, `ms-msdt:` or any other protocol that could launch a local program.
 fn validate_external_url(url: &str) -> Result<(), String> {
-    const ALLOWED: [&str; 2] = [
-        "https://github.com/woparh/wbs-mail",
-        "https://wopblockstudio.ru",
-    ];
-    const ALLOWED_EXACT: [&str; 5] = [
-        "https://myaccount.google.com/apppasswords",
-        "https://id.yandex.ru/security/app-passwords",
-        "https://account.mail.ru/user/2-step-auth/passwords/",
-        "https://account.apple.com/",
-        "https://login.yahoo.com/account/security",
-    ];
     let trimmed = url.trim();
-    let ok = ALLOWED_EXACT.iter().any(|base| {
-        trimmed == *base
-            || trimmed.starts_with(&format!("{base}?"))
-            || trimmed.starts_with(&format!("{base}#"))
-    }) || ALLOWED.iter().any(|base| {
-        trimmed == *base
-            || trimmed.starts_with(&format!("{base}/"))
-            || trimmed.starts_with(&format!("{base}?"))
-            || trimmed.starts_with(&format!("{base}#"))
-    });
-    if ok {
-        Ok(())
-    } else {
-        Err("Эта ссылка не разрешена.".into())
+    if trimmed.is_empty() || trimmed.len() > 4096 {
+        return Err("Некорректная ссылка.".into());
     }
+    if trimmed
+        .chars()
+        .any(|ch| ch.is_control() || ch.is_whitespace())
+    {
+        return Err("Ссылка содержит недопустимые символы.".into());
+    }
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| "Некорректная ссылка.".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Открывать можно только http(s)-ссылки.".into());
+    }
+    if parsed.host_str().is_none_or(str::is_empty) {
+        return Err("В ссылке нет адреса сайта.".into());
+    }
+    Ok(())
 }
 
-/// Opens an allow-listed external page (GitHub repository/releases) in the default browser.
+/// Opens an external http(s) page (a link from a letter, GitHub, the WBS site) in the system browser.
 #[tauri::command]
 fn open_external_link(url: String) -> Result<(), String> {
     validate_external_url(&url)?;
@@ -1175,10 +1185,29 @@ async fn check_for_update(app: AppHandle) -> Result<UpdateInfo, String> {
     })
 }
 
-#[cfg(not(windows))]
+/// Checks the GitHub-hosted Android manifest (`android.json` in the latest release).
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn check_for_update() -> Result<UpdateInfo, String> {
+    let manifest = fetch_android_manifest().await?;
+    let available = android_update::is_newer(&manifest.version, APP_VERSION);
+    Ok(UpdateInfo {
+        available,
+        current_version: APP_VERSION.to_string(),
+        version: if available {
+            Some(manifest.version.clone())
+        } else {
+            None
+        },
+        notes: manifest.notes.clone(),
+        date: manifest.date.clone(),
+    })
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
 #[tauri::command]
 fn check_for_update() -> Result<UpdateInfo, String> {
-    Err("Автообновление доступно в Windows-версии. На Android новый APK выкладывается на странице релизов GitHub.".into())
+    Err("Автообновление доступно в Windows- и Android-версиях. На других системах обновите WBS Mail вручную.".into())
 }
 
 /// Loads durable UI preferences from app data (accent, logo, theme, accepted legal revision).
@@ -1257,17 +1286,185 @@ async fn download_update(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+/// Fetches and validates the Android update manifest from GitHub Releases.
+#[cfg(target_os = "android")]
+async fn fetch_android_manifest() -> Result<android_update::AndroidUpdateManifest, String> {
+    let client = reqwest::Client::builder()
+        .user_agent(format!("WBS-Mail/{APP_VERSION}"))
+        .timeout(StdDuration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .build()
+        .map_err(|error| format!("Не удалось подготовить проверку обновлений: {error}"))?;
+    let response = client
+        .get(android_update::manifest_url())
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|error| format!("Не удалось проверить обновления: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Не удалось проверить обновления: GitHub ответил HTTP {}.",
+            response.status().as_u16()
+        ));
+    }
+    let manifest: android_update::AndroidUpdateManifest = response
+        .json()
+        .await
+        .map_err(|error| format!("Некорректный манифест обновления Android: {error}"))?;
+    if android_update::version_tuple(&manifest.version).is_none() {
+        return Err("Некорректный манифест обновления Android: не указана версия.".into());
+    }
+    Ok(manifest)
+}
+
+/// Downloads the Android APK to the app cache, verifies its SHA-256 and keeps it ready to install.
+/// Emits `mail:update-progress` with `downloading` chunks and a final `verifying` phase.
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn download_update(app: AppHandle) -> Result<(), String> {
+    use sha2::Digest;
+    use std::io::{Read, Write};
+    let manifest = fetch_android_manifest().await?;
+    if !android_update::is_newer(&manifest.version, APP_VERSION) {
+        return Err("Обновлений нет — установлена последняя версия WBS Mail.".into());
+    }
+    android_update::validate_apk_url(&manifest.url)?;
+    let sha256 = manifest
+        .sha256
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "В манифесте обновления нет контрольной суммы APK.".to_string())?;
+    if !android_update::valid_sha256(sha256) {
+        return Err("Некорректная контрольная сумма APK в манифесте обновления.".into());
+    }
+    let safe_version: String = manifest
+        .version
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '.' || *ch == '-')
+        .collect();
+    if safe_version.is_empty() {
+        return Err("Некорректная версия в манифесте обновления.".into());
+    }
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(err_string)?
+        .join("updates");
+    std::fs::create_dir_all(&dir).map_err(err_string)?;
+    let path = dir.join(format!("wbs-mail-{safe_version}.apk"));
+    let temp = dir.join(format!("wbs-mail-{safe_version}.apk.part"));
+    let _ = std::fs::remove_file(&temp);
+    let client = reqwest::Client::builder()
+        .user_agent(format!("WBS-Mail/{APP_VERSION}"))
+        .connect_timeout(StdDuration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .build()
+        .map_err(|error| format!("Не удалось подготовить загрузку обновления: {error}"))?;
+    let mut response = client
+        .get(&manifest.url)
+        .header(reqwest::header::ACCEPT, "application/octet-stream")
+        .send()
+        .await
+        .map_err(|error| format!("Не удалось скачать обновление: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Не удалось скачать обновление: GitHub ответил HTTP {}.",
+            response.status().as_u16()
+        ));
+    }
+    let total = response.content_length().or(manifest.size);
+    let _ = app.emit(
+        "mail:update-progress",
+        UpdateProgress {
+            phase: "downloading".into(),
+            downloaded: 0,
+            total,
+        },
+    );
+    let mut file = std::fs::File::create(&temp).map_err(err_string)?;
+    let mut downloaded: u64 = 0;
+    // Emit progress at most every 200 ms: a 60 MB APK arrives in thousands of chunks, and
+    // forwarding every chunk to the Android WebView floods its main thread and stalls the UI.
+    let mut last_emit = std::time::Instant::now() - StdDuration::from_secs(1);
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| format!("Не удалось скачать обновление: {error}"))?
+    {
+        file.write_all(&chunk).map_err(err_string)?;
+        downloaded = downloaded.saturating_add(chunk.len() as u64);
+        if last_emit.elapsed() >= StdDuration::from_millis(200) {
+            last_emit = std::time::Instant::now();
+            let _ = app.emit(
+                "mail:update-progress",
+                UpdateProgress {
+                    phase: "downloading".into(),
+                    downloaded,
+                    total,
+                },
+            );
+        }
+    }
+    drop(file);
+    let _ = app.emit(
+        "mail:update-progress",
+        UpdateProgress {
+            phase: "downloading".into(),
+            downloaded,
+            total: total.or(Some(downloaded)),
+        },
+    );
+    let _ = app.emit(
+        "mail:update-progress",
+        UpdateProgress {
+            phase: "verifying".into(),
+            downloaded: 0,
+            total: None,
+        },
+    );
+    let mut hasher = sha2::Sha256::new();
+    {
+        let mut reader = std::fs::File::open(&temp).map_err(err_string)?;
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            let read = reader.read(&mut buffer).map_err(err_string)?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+        }
+    }
+    let actual: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if !actual.eq_ignore_ascii_case(sha256) {
+        let _ = std::fs::remove_file(&temp);
+        return Err("Скачанный APK не совпал по контрольной сумме — обновление отменено.".into());
+    }
+    std::fs::rename(&temp, &path).map_err(err_string)?;
+    let state = app.state::<AppState>();
+    let mut pending = state
+        .pending_apk
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *pending = Some(PendingAndroidUpdate { path });
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
 #[tauri::command]
 fn download_update() -> Result<(), String> {
-    Err("Автообновление доступно в Windows-версии. На Android скачайте новый APK со страницы релизов GitHub.".into())
+    Err("Автообновление доступно в Windows- и Android-версиях. На других системах обновите WBS Mail вручную.".into())
 }
 
 /// Launches the signed NSIS installer for the previously downloaded update. On Windows the app
 /// exits and the new version opens automatically after installation.
 #[cfg(windows)]
 #[tauri::command]
-async fn install_downloaded_update(app: AppHandle) -> Result<(), String> {
+async fn install_downloaded_update(app: AppHandle) -> Result<String, String> {
     use tauri_plugin_updater::UpdaterExt;
     let pending = {
         let state = app.state::<AppState>();
@@ -1301,13 +1498,45 @@ async fn install_downloaded_update(app: AppHandle) -> Result<(), String> {
     );
     update
         .install(&pending.bytes)
-        .map_err(|error| format!("Не удалось установить обновление: {error}"))
+        .map_err(|error| format!("Не удалось установить обновление: {error}"))?;
+    Ok("installer".into())
 }
 
-#[cfg(not(windows))]
+/// Opens the Android system installer for the previously downloaded, checksum-verified APK.
+/// Returns `"installer"` (installer shown) or `"settings"` (install permission screen opened;
+/// the activity resumes the installer when the user comes back).
+#[cfg(target_os = "android")]
 #[tauri::command]
-fn install_downloaded_update() -> Result<(), String> {
-    Err("Автообновление доступно в Windows-версии. На Android скачайте новый APK со страницы релизов GitHub.".into())
+fn install_downloaded_update(app: AppHandle) -> Result<String, String> {
+    let path = {
+        let state = app.state::<AppState>();
+        let guard = state
+            .pending_apk
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match guard.as_ref() {
+            Some(pending) => pending.path.clone(),
+            None => return Err("Обновление ещё не скачано. Скачайте его заново.".into()),
+        }
+    };
+    if !path.is_file() {
+        return Err("Файл обновления не найден. Скачайте обновление ещё раз.".into());
+    }
+    let _ = app.emit(
+        "mail:update-progress",
+        UpdateProgress {
+            phase: "installing".into(),
+            downloaded: 0,
+            total: None,
+        },
+    );
+    android_update::install_apk(path.to_string_lossy().as_ref())
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
+#[tauri::command]
+fn install_downloaded_update() -> Result<String, String> {
+    Err("Автообновление доступно в Windows- и Android-версиях. На других системах обновите WBS Mail вручную.".into())
 }
 
 /// Opens an external URL in the user's default browser without a shell.
@@ -2409,6 +2638,8 @@ pub fn run() {
                 quitting: AtomicBool::new(false),
                 #[cfg(windows)]
                 pending_update: Mutex::new(None),
+                #[cfg(target_os = "android")]
+                pending_apk: Mutex::new(None),
             });
             Ok(())
         })
@@ -2457,6 +2688,22 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vpn_fake_ip_and_ipv6_fallback_are_allowed_for_letter_images() {
+        // VPN clients with fake-IP DNS (sing-box, Clash, Amnezia, …) resolve tunneled hosts to
+        // 198.18.0.0/15; such addresses must stay loadable.
+        assert!(!is_blocked_ipv4("198.18.14.74".parse().unwrap()));
+        assert!(is_blocked_ipv4("192.168.1.1".parse().unwrap()));
+        let v6: SocketAddr = "[2606:4700::1111]:443".parse().unwrap();
+        let v4: SocketAddr = "93.184.216.34:443".parse().unwrap();
+        let private: SocketAddr = "192.168.1.10:443".parse().unwrap();
+        // IPv4 is preferred over IPv6 when both are public; a private answer is skipped, not fatal.
+        assert_eq!(pick_public_address(&[v6, v4]).unwrap(), v4);
+        assert_eq!(pick_public_address(&[private, v4]).unwrap(), v4);
+        assert_eq!(pick_public_address(&[private, v6]).unwrap(), v6);
+        assert!(pick_public_address(&[private, "127.0.0.1:443".parse().unwrap()]).is_err());
+    }
 
     fn upload(data: &str) -> UploadAttachment {
         UploadAttachment {
@@ -2709,33 +2956,32 @@ mod tests {
     }
 
     #[test]
-    fn external_links_allow_official_app_password_pages_only() {
+    fn external_links_allow_web_pages_and_reject_other_schemes() {
+        // Links from letters (any site), official app-password pages and the project pages all
+        // open in the system browser; only real http(s) URLs with a host are accepted.
         for url in [
-            "https://myaccount.google.com/apppasswords",
+            "https://ozon.ru/myorderdetails?order=0115191808&shipment_id=1",
+            "http://example.org/path",
             "https://myaccount.google.com/apppasswords?hl=ru",
             "https://id.yandex.ru/security/app-passwords",
-            "https://id.yandex.ru/security/app-passwords?from=mail",
             "https://account.mail.ru/user/2-step-auth/passwords/",
             "https://account.apple.com/",
             "https://login.yahoo.com/account/security",
-            "https://login.yahoo.com/account/security#external",
+            "https://github.com/woparh/wbs-mail/releases/latest",
+            "https://wopblockstudio.ru",
         ] {
             assert!(validate_external_url(url).is_ok(), "{url}");
         }
         for url in [
-            "http://id.yandex.ru/security/app-passwords",
-            "https://id.yandex.ru/security",
-            "https://id.yandex.ru/security/app-passwords/extra",
-            "https://id.yandex.ru.evil.com/security/app-passwords",
-            "https://id.yandex.ru@evil.com/security/app-passwords",
-            "https://account.mail.ru/user/2-step-auth/passwords/extra",
-            "https://account.mail.ru.evil.com/user/2-step-auth/passwords/",
-            "https://account.apple.com",
-            "https://account.apple.com.evil.com/",
-            "https://account.apple.com/evil",
-            "https://login.yahoo.com/account/security-other",
-            "https://login.yahoo.com/account",
-            "https://example.com/security/app-passwords",
+            "file:///C:/Windows/System32/cmd.exe",
+            "javascript:alert(1)",
+            "ms-msdt:/id",
+            "data:text/html,<h1>x</h1>",
+            "ftp://example.com/file.txt",
+            "https://",
+            "https://example.org/a b",
+            "https://example.org/\nnext",
+            "",
         ] {
             assert!(validate_external_url(url).is_err(), "{url}");
         }
@@ -3057,25 +3303,6 @@ mod tests {
     }
 
     #[test]
-    fn external_links_allow_only_the_project_pages() {
-        assert!(validate_external_url("https://github.com/woparh/wbs-mail").is_ok());
-        assert!(
-            validate_external_url("https://github.com/woparh/wbs-mail/releases/latest").is_ok()
-        );
-        assert!(validate_external_url("https://wopblockstudio.ru").is_ok());
-        assert!(validate_external_url("https://myaccount.google.com/apppasswords").is_ok());
-        assert!(validate_external_url("https://myaccount.google.com/apppasswords?hl=ru").is_ok());
-        assert!(validate_external_url("https://myaccount.google.com/").is_err());
-        assert!(
-            validate_external_url("https://myaccount.google.com.evil.com/apppasswords").is_err()
-        );
-        assert!(validate_external_url("https://github.com/woparh/wbs-mail-evil").is_err());
-        assert!(validate_external_url("http://github.com/woparh/wbs-mail").is_err());
-        assert!(validate_external_url("https://example.com/woparh/wbs-mail").is_err());
-        assert!(validate_external_url("file:///C:/Windows/System32/calc.exe").is_err());
-    }
-
-    #[test]
     fn image_url_validation_rejects_local_and_non_http_targets() {
         assert!(validate_image_url("https://i.imgur.com/abc.png").is_ok());
         assert!(validate_image_url("http://cdn.example.com/pic.jpg?x=1").is_ok());
@@ -3112,6 +3339,9 @@ mod tests {
             "1.1.1.1",
             "93.184.216.34",
             "2606:4700:4700::1111",
+            // VPN fake-IP pool: tunneled domains resolve here and must load.
+            "198.18.0.1",
+            "198.19.255.254",
         ] {
             assert!(
                 !is_blocked_ip(good.parse().expect("ip")),
@@ -3126,7 +3356,6 @@ mod tests {
             "169.254.169.254",
             "100.127.0.1",
             "0.0.0.0",
-            "198.18.0.1",
             "::1",
             "::",
             "fc00::1",

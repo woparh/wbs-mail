@@ -118,14 +118,16 @@ export const api = {
   /** Opens an allow-listed GitHub / WBS page in the system browser (desktop). */
   openExternalLink: (url: string) => invoke<void>("open_external_link", { url }),
 
-  /** Checks GitHub Releases for a new signed Windows build. */
+  /** Checks GitHub Releases for a new build (signed installer on Windows, APK on Android). */
   checkForUpdate: () => invoke<UpdateInfo>("check_for_update"),
 
-  /** Downloads and verifies the signed Windows installer, keeping it ready to install. */
+  /** Downloads and verifies the update (Windows installer / Android APK), keeping it ready to install. */
   downloadUpdate: () => invoke<void>("download_update"),
 
-  /** Installs the already downloaded and verified update; the app exits to the installer. */
-  installDownloadedUpdate: () => invoke<void>("install_downloaded_update"),
+  /** Installs the already downloaded and verified update. On Windows the app exits to the installer;
+   *  on Android returns `"installer"` (system installer shown) or `"settings"` (install permission
+   *  screen opened; the installer resumes when the user returns). */
+  installDownloadedUpdate: () => invoke<string>("install_downloaded_update"),
 
   /** Loads durable UI preferences from app data (survives WebView profile resets). */
   loadUiPrefs: () => invoke<UiPrefs>("load_ui_prefs"),

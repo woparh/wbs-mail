@@ -1,3 +1,10 @@
+# Release builds run R8 optimization. ApkUpdateBridge is called from Rust through JNI by
+# exact class and method names, so neither the class nor its static methods may be renamed,
+# inlined or removed (MainActivity calls resumePending directly, which lets R8 inline it away).
+-keep class ru.wopblockstudio.mail.ApkUpdateBridge {
+    public static <methods>;
+}
+
 # Add project specific ProGuard rules here.
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.

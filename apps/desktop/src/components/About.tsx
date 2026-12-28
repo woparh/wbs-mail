@@ -115,7 +115,7 @@ export function About({
           </div>
           <div className="kv">
             <span>Автообновление</span>
-            <b>{isAndroid ? "APK с GitHub" : "подписанный установщик"}</b>
+            <b>{isAndroid ? "APK с GitHub, установщик Android" : "подписанный установщик"}</b>
           </div>
         </div>
         <div className="glass set-card">
@@ -174,7 +174,9 @@ export function About({
               <b>Вышла новая версия {latest}</b>
               <small>
                 {updateInfo?.date ? `от ${updateInfo.date} · ` : ""}
-                WBS Mail скачает подписанный установщик и обновит программу сам.
+                {isAndroid
+                  ? "WBS Mail скачает APK с GitHub, проверит контрольную сумму и откроет системный установщик Android."
+                  : "WBS Mail скачает подписанный установщик и обновит программу сам."}
               </small>
             </div>
           </div>
@@ -195,17 +197,15 @@ export function About({
         )}
 
         <div style={{ display: "flex", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
-          {!isAndroid && (
-            <button
-              type="button"
-              className="btn sm"
-              onClick={onCheckUpdates}
-              disabled={checkingUpdate}
-            >
-              <Icon name="refresh" size={13} className={checkingUpdate ? "spin" : undefined} />
-              {checkingUpdate ? "Проверяем…" : "Проверить обновления"}
-            </button>
-          )}
+          <button
+            type="button"
+            className={`btn sm${isAndroid ? " primary" : ""}`}
+            onClick={onCheckUpdates}
+            disabled={checkingUpdate}
+          >
+            <Icon name="refresh" size={13} className={checkingUpdate ? "spin" : undefined} />
+            {checkingUpdate ? "Проверяем…" : "Проверить обновления"}
+          </button>
           {hasUpdate && (
             <button type="button" className="btn primary sm" onClick={onOpenUpdateDialog}>
               <Icon name="sparkles" size={13} />
@@ -216,12 +216,6 @@ export function About({
             <button type="button" className="btn sm" onClick={onOpenReleases}>
               <Icon name="download" size={13} />
               Скачать {latest}
-            </button>
-          )}
-          {isAndroid && (
-            <button type="button" className="btn primary sm" onClick={onOpenReleases}>
-              <Icon name="github" size={13} />
-              Релизы для Android
             </button>
           )}
           {hasUpdate ? (

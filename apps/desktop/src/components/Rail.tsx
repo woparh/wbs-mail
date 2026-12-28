@@ -10,6 +10,8 @@ const FOLDER_ITEMS: Array<{ role: FolderRole; icon: IconName }> = [
   { role: "flagged", icon: "star" },
   { role: "sent", icon: "send" },
   { role: "drafts", icon: "draft" },
+  { role: "archive", icon: "archive" },
+  { role: "trash", icon: "trash" },
 ];
 
 interface RailProps {

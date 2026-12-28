@@ -71,6 +71,10 @@ interface UpdateDialogProps {
   phase: UpdatePhase;
   progress: UpdateProgress | null;
   error: string | null;
+  /** Calm status line under the ready/install actions (Android: installer or permission screen). */
+  hint?: string | null;
+  /** Android installs a downloaded APK through the system package installer, not an NSIS setup. */
+  isAndroid?: boolean;
   onDownload: () => void;
   onInstall: () => void;
   onOpenReleasePage: () => void;
@@ -83,6 +87,8 @@ export function UpdateDialog({
   phase,
   progress,
   error,
+  hint,
+  isAndroid = false,
   onDownload,
   onInstall,
   onOpenReleasePage,
@@ -237,8 +243,9 @@ export function UpdateDialog({
               <div className="upd-note">
                 <Icon name="download" size={14} />
                 <span>
-                  WBS Mail скачает подписанный установщик с GitHub, проверит подпись и сам
-                  обновит программу. Ящики, настройки и письма останутся на месте.
+                  {isAndroid
+                    ? "WBS Mail скачает новый APK с GitHub, проверит его контрольную сумму и откроет системный установщик Android. Ящики, настройки и письма останутся на месте."
+                    : "WBS Mail скачает подписанный установщик с GitHub, проверит подпись и сам обновит программу. Ящики, настройки и письма останутся на месте."}
                 </span>
               </div>
               <div className="upd-actions">
@@ -322,10 +329,11 @@ export function UpdateDialog({
               </div>
               {confirm && (
                 <div className="upd-confirm glass">
-                  <b>Установить обновление сейчас?</b>
+                  <b>{isAndroid ? "Открыть системный установщик?" : "Установить обновление сейчас?"}</b>
                   <small>
-                    WBS Mail закроется, заменит файлы на версию {info.version} и запустится
-                    заново. Настройки, ящики и данные останутся на месте.
+                    {isAndroid
+                      ? `Android покажет экран установки WBS Mail ${info.version}. Подтвердите установку — приложение заменится, данные останутся на месте.`
+                      : `WBS Mail закроется, заменит файлы на версию ${info.version} и запустится заново. Настройки, ящики и данные останутся на месте.`}
                   </small>
                   <div className="upd-actions">
                     <button
@@ -337,7 +345,7 @@ export function UpdateDialog({
                       }}
                     >
                       <Icon name="zap" size={15} />
-                      Установить и перезапустить
+                      {isAndroid ? "Открыть установщик" : "Установить и перезапустить"}
                     </button>
                     <button
                       type="button"
@@ -349,6 +357,12 @@ export function UpdateDialog({
                   </div>
                 </div>
               )}
+              {hint && !confirm && (
+                <div className="upd-note" role="status">
+                  <Icon name="info" size={14} />
+                  <span>{hint}</span>
+                </div>
+              )}
             </div>
           )}
 
@@ -356,24 +370,40 @@ export function UpdateDialog({
             <div className="upd-stage is-inst" role="status" aria-live="polite">
               <div className="upd-stage-head">
                 <span className="upd-spin big" aria-hidden="true" />
-                <b>Устанавливаем {info.version}…</b>
+                <b>{isAndroid ? "Открываем установщик Android…" : `Устанавливаем ${info.version}…`}</b>
               </div>
-              <ol className="upd-inst-steps">
-                <li className="done">
-                  <Icon name="check" size={13} /> Останавливаем WBS Mail
-                </li>
-                <li className="active">
-                  <i className="upd-dot" /> Заменяем файлы на новые
-                </li>
-                <li>
-                  <i className="upd-dot" /> Запускаем WBS Mail заново
-                </li>
-              </ol>
+              {isAndroid ? (
+                <ol className="upd-inst-steps">
+                  <li className="done">
+                    <Icon name="check" size={13} /> Файл скачан и проверен
+                  </li>
+                  <li className="active">
+                    <i className="upd-dot" /> Открываем системный установщик
+                  </li>
+                  <li>
+                    <i className="upd-dot" /> Подтвердите установку в Android
+                  </li>
+                </ol>
+              ) : (
+                <ol className="upd-inst-steps">
+                  <li className="done">
+                    <Icon name="check" size={13} /> Останавливаем WBS Mail
+                  </li>
+                  <li className="active">
+                    <i className="upd-dot" /> Заменяем файлы на новые
+                  </li>
+                  <li>
+                    <i className="upd-dot" /> Запускаем WBS Mail заново
+                  </li>
+                </ol>
+              )}
               <div className="upd-bar indet" aria-hidden="true">
                 <div className="upd-bar-fill" />
               </div>
               <small className="upd-hint">
-                Окно закроется само — программа вернётся через пару секунд уже обновлённой.
+                {isAndroid
+                  ? "Android попросит подтвердить установку. Если появится вопрос о разрешении — разрешите установку из WBS Mail."
+                  : "Окно закроется само — программа вернётся через пару секунд уже обновлённой."}
               </small>
             </div>
           )}

@@ -1,7 +1,7 @@
 {
   "name": "wbs-mail-desktop",
   "private": true,
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "WBS Mail — настольный почтовый клиент WopBlockStudio (Tauri 2 + React 19)",
   "type": "module",
   "scripts": {

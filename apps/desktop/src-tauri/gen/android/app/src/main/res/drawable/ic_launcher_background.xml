@@ -1,27 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- WBS Mail 0.1.5 envelope tile: dark violet -> night -> warm charcoal -->
+    <!-- WBS Mail 0.1.7: deep indigo night with violet -> cyan canon glow (no orange) -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="315"
                 android:type="linear"
-                android:startColor="#FF2B2445"
-                android:centerColor="#FF161422"
-                android:endColor="#FF3A2126" />
+                android:startColor="#FF211A4D"
+                android:centerColor="#FF0E1026"
+                android:endColor="#FF0C1730" />
         </shape>
     </item>
-    <!-- soft coral glow on the lower-right, like on the app icon -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:type="radial"
-                android:gradientRadius="70dp"
-                android:centerX="0.84"
-                android:centerY="0.9"
-                android:startColor="#59FF6B5B"
-                android:centerColor="#26FF6B5B"
-                android:endColor="#00FF6B5B" />
+                android:gradientRadius="46dp"
+                android:centerX="0.5"
+                android:centerY="0.52"
+                android:startColor="#768B5CF6"
+                android:centerColor="#388B5CF6"
+                android:endColor="#008B5CF6" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:gradientRadius="34dp"
+                android:centerX="0.82"
+                android:centerY="0.86"
+                android:startColor="#3E22D3EE"
+                android:centerColor="#1A22D3EE"
+                android:endColor="#0022D3EE" />
         </shape>
     </item>
 </layer-list>

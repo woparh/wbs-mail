@@ -387,6 +387,114 @@
   padding: 10px 0 4px;
 }
 
+/* ----- Multi-select and bulk actions ----- */
+.list-title-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+/* В режиме выбора справа две кнопки, и счётчик бесед сжимал название папки до «Е…». */
+.list-title-row.selecting .list-count {
+  display: none;
+}
+/* На узких окнах и телефоне подпись «Цепочки» не помещается рядом с «Выбрать»: остаётся иконка. */
+@media (max-width: 1500px) {
+  .chip-toggle .chip-label {
+    display: none;
+  }
+  .chip-toggle {
+    padding: 0 8px;
+  }
+}
+@media (max-width: 780px) {
+  .list-title-row .list-count {
+    display: none;
+  }
+}
+.msg-check {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin-top: 9px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1.5px solid var(--stroke-2);
+  background: var(--input-bg);
+  color: #fff;
+  transition: background 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.msg-check.on {
+  background: linear-gradient(135deg, var(--accent-1), var(--accent-3));
+  border-color: transparent;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent-2) 35%, transparent);
+}
+.msg.picked {
+  background: color-mix(in srgb, var(--accent-2) 15%, transparent);
+  border-color: color-mix(in srgb, var(--accent-1) 36%, transparent);
+}
+.msg.selecting {
+  cursor: default;
+}
+.bulk-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent-1) 34%, transparent);
+  background: color-mix(in srgb, var(--accent-2) 12%, var(--glass-strong));
+}
+.bulk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bulk-count {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+.bulk-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 2px 4px;
+  border-radius: 8px;
+}
+.bulk-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.bulk-link:disabled {
+  opacity: 0.5;
+}
+.bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bulk-actions .btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.bulk-actions .btn.bulk-danger {
+  color: #ffb3bb;
+  border-color: color-mix(in srgb, #ff5d6c 34%, transparent);
+}
+.bulk-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
 /* ----- Empty states + skeletons ----- */
 .list-empty {
   margin: auto;

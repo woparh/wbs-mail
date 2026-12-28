@@ -25,6 +25,9 @@ import { ProviderLogo } from "./ProviderLogo";
 
 export type ListFilter = "all" | "unread" | "flagged";
 
+/** Actions applied to every selected letter in one go. */
+export type BulkMailAction = "read" | "unread" | "archive" | "trash";
+
 const ROLE_ICONS: Record<string, IconName> = {
   inbox: "inbox",
   flagged: "star",
@@ -53,6 +56,7 @@ interface MessageListProps {
   onToggleCollapse: () => void;
   onSelect: (message: MessageSummary) => void;
   onToggleStar: (message: MessageSummary) => void;
+  onBulkAction: (action: BulkMailAction, messages: MessageSummary[]) => void | Promise<void>;
   onLoadMore: () => void;
   accounts: AccountOverview[];
   accountFilter: string | null;
@@ -80,6 +84,7 @@ export function MessageList({
   onToggleCollapse,
   onSelect,
   onToggleStar,
+  onBulkAction,
   onLoadMore,
   accounts,
   accountFilter,
@@ -94,6 +99,56 @@ export function MessageList({
     ? plural(total, "беседа", "беседы", "бесед")
     : plural(total, "письмо", "письма", "писем");
   const items = page?.items ?? [];
+
+  // Multi-select mode: pick letters with checkboxes and apply one action to all of them.
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const pickedMessages = items.filter((message) => picked.has(message.id));
+  const allPicked = items.length > 0 && pickedMessages.length === items.length;
+  const pageItems = page?.items;
+
+  useEffect(() => {
+    setPicked(new Set());
+    setSelecting(false);
+  }, [role, filter, search, accountFilter]);
+
+  useEffect(() => {
+    if (!pageItems) return;
+    setPicked((previous) => {
+      if (previous.size === 0) return previous;
+      const ids = new Set(pageItems.map((message) => message.id));
+      const next = new Set([...previous].filter((id) => ids.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [pageItems]);
+
+  const togglePick = (id: number) => {
+    setPicked((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleSelectMode = () => {
+    setSelecting((value) => !value);
+    setPicked(new Set());
+  };
+  const toggleSelectAll = () => {
+    setPicked(allPicked ? new Set() : new Set(items.map((message) => message.id)));
+  };
+  const runBulk = async (action: BulkMailAction) => {
+    if (bulkBusy || pickedMessages.length === 0) return;
+    setBulkBusy(true);
+    try {
+      await onBulkAction(action, pickedMessages);
+    } finally {
+      setBulkBusy(false);
+      setPicked(new Set());
+      setSelecting(false);
+    }
+  };
 
   // Phones hide the sidebar and the optional rail buttons, so the folder title becomes
   // a folder picker (Sent, Drafts, Spam and Trash would otherwise be unreachable).
@@ -138,7 +193,7 @@ export function MessageList({
   return (
     <main className="panel center" aria-label="Список писем">
       <div className="list-toolbar">
-        <div className="list-title-row">
+        <div className={`list-title-row${selecting ? " selecting" : ""}`}>
           <div className="list-title">
             <h2>{roleLabel(role)}</h2>
             <div className="folder-picker" ref={folderRef}>
@@ -210,17 +265,56 @@ export function MessageList({
               {page ? `${total} ${countWord}` : "загрузка…"}
             </span>
           </div>
-          <button
-            type="button"
-            className={`chip-toggle ${collapseThreads ? "on" : ""}`}
-            onClick={onToggleCollapse}
-            aria-pressed={collapseThreads}
-            title="Сворачивать письма в беседы"
-          >
-            <Icon name="layers" size={14} />
-            <span>Цепочки</span>
-          </button>
+          <div className="list-title-actions">
+            <button
+              type="button"
+              className={`chip-toggle ${selecting ? "on" : ""}`}
+              onClick={toggleSelectMode}
+              aria-pressed={selecting}
+              title={selecting ? "Выйти из режима выбора" : "Выбрать несколько писем"}
+            >
+              <Icon name={selecting ? "x" : "check"} size={14} />
+              <span>{selecting ? "Отмена" : "Выбрать"}</span>
+            </button>
+            <button
+              type="button"
+              className={`chip-toggle ${collapseThreads ? "on" : ""}`}
+              onClick={onToggleCollapse}
+              aria-pressed={collapseThreads}
+              title="Сворачивать письма в беседы"
+            >
+              <Icon name="layers" size={14} />
+              <span className="chip-label">Цепочки</span>
+            </button>
+          </div>
         </div>
+
+        {showAccounts && accounts.length > 0 && (
+          <div className="narrow-accounts" role="group" aria-label="Ящик">
+            <button
+              type="button"
+              className={`acct-pill ${accountFilter === null ? "active" : ""}`}
+              onClick={() => onAccountFilter(null)}
+            >
+              Все ящики
+            </button>
+            {accounts.map((item) => (
+              <button
+                key={item.account.id}
+                type="button"
+                className={`acct-pill ${accountFilter === item.account.id ? "active" : ""}`}
+                onClick={() => onAccountFilter(item.account.id)}
+              >
+                <span
+                  className="acct-dot"
+                  style={{ background: item.account.color }}
+                  aria-hidden="true"
+                />
+                {providerLabel(item.account.provider)}
+              </button>
+            ))}
+          </div>
+        )}
 
         <label className="search-field">
           <Icon name="search" size={16} />
@@ -264,30 +358,74 @@ export function MessageList({
           </div>
         </div>
 
-        {showAccounts && accounts.length > 0 && (
-          <div className="narrow-accounts" role="group" aria-label="Ящик">
-            <button
-              type="button"
-              className={`acct-pill ${accountFilter === null ? "active" : ""}`}
-              onClick={() => onAccountFilter(null)}
-            >
-              Все
-            </button>
-            {accounts.map((item) => (
+        {selecting && (
+          <div className="bulk-bar" role="group" aria-label="Массовые действия">
+            <div className="bulk-head">
+              <span className="bulk-count">
+                Выбрано: {pickedMessages.length} из {items.length}
+              </span>
               <button
-                key={item.account.id}
                 type="button"
-                className={`acct-pill ${accountFilter === item.account.id ? "active" : ""}`}
-                onClick={() => onAccountFilter(item.account.id)}
+                className="bulk-link"
+                onClick={toggleSelectAll}
+                disabled={items.length === 0 || bulkBusy}
               >
-                <span
-                  className="acct-dot"
-                  style={{ background: item.account.color }}
-                  aria-hidden="true"
-                />
-                {providerLabel(item.account.provider)}
+                {allPicked ? "Снять все" : `Выбрать все (${items.length})`}
               </button>
-            ))}
+            </div>
+            <div className="bulk-actions">
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => void runBulk("read")}
+                disabled={pickedMessages.length === 0 || bulkBusy}
+                title="Отметить выбранные письма прочитанными"
+              >
+                <Icon name="mail-open" size={13} />
+                Прочитано
+              </button>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => void runBulk("unread")}
+                disabled={pickedMessages.length === 0 || bulkBusy}
+                title="Отметить выбранные письма непрочитанными"
+              >
+                <Icon name="mail" size={13} />
+                Непрочитано
+              </button>
+              {role !== "archive" && role !== "trash" && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => void runBulk("archive")}
+                  disabled={pickedMessages.length === 0 || bulkBusy}
+                  title="Переместить выбранные письма в архив"
+                >
+                  <Icon name="archive" size={13} />
+                  В архив
+                </button>
+              )}
+              <button
+                type="button"
+                className={`btn sm${role === "trash" ? " bulk-danger" : ""}`}
+                onClick={() => void runBulk("trash")}
+                disabled={pickedMessages.length === 0 || bulkBusy}
+                title={
+                  role === "trash"
+                    ? "Удалить выбранные письма навсегда"
+                    : "Переместить выбранные письма в корзину"
+                }
+              >
+                <Icon name="trash" size={13} />
+                {role === "trash" ? "Удалить навсегда" : "В корзину"}
+              </button>
+              {bulkBusy && (
+                <span className="bulk-busy" role="status">
+                  <Icon name="spinner" size={14} className="spin" /> Выполняем…
+                </span>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -322,23 +460,45 @@ export function MessageList({
 
         {items.map((message) => {
           const unread = !message.flags.seen;
-          const isActive = selectedId === message.id;
+          const isActive = selectedId === message.id && !selecting;
+          const isPicked = picked.has(message.id);
           const outgoing = message.mailbox_role === "sent" || message.mailbox_role === "drafts";
           const counterpart = outgoing && message.to.length > 0 ? message.to[0] : null;
           const senderName = counterpart
             ? `Кому: ${displaySenderName(counterpart)}`
             : displaySenderName(message.from);
           const providerStyle = { "--pcolor": message.account_color } as CSSProperties;
+          const activate = () => {
+            if (selecting) togglePick(message.id);
+            else onSelect(message);
+          };
           return (
             <div
               key={message.id}
-              className={`msg ${isActive ? "active" : ""} ${unread ? "unread" : ""}`}
+              className={`msg ${isPicked ? "picked" : isActive ? "active" : ""} ${unread ? "unread" : ""}${selecting ? " selecting" : ""}`}
               role="option"
-              aria-selected={isActive}
+              aria-selected={selecting ? isPicked : isActive}
               tabIndex={0}
-              onClick={() => onSelect(message)}
-              onKeyDown={(event) => onRowKey(event, message)}
+              onClick={activate}
+              onKeyDown={(event) => {
+                if (selecting && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault();
+                  togglePick(message.id);
+                } else {
+                  onRowKey(event, message);
+                }
+              }}
             >
+              {selecting && (
+                <span
+                  className={`msg-check${isPicked ? " on" : ""}`}
+                  role="checkbox"
+                  aria-checked={isPicked}
+                  aria-label={isPicked ? "Снять выбор с письма" : "Выбрать письмо"}
+                >
+                  {isPicked && <Icon name="check" size={13} strokeWidth={2.6} />}
+                </span>
+              )}
               <span className="msg-avatar" style={providerStyle} aria-hidden="true">
                 <ProviderLogo provider={message.provider} size={22} />
               </span>

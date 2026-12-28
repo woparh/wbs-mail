@@ -1,4 +1,4 @@
-# Архитектура WBS Mail (0.1.6)
+# Архитектура WBS Mail (0.1.7)
 
 Краткая и актуальная карта проекта. История решений по версиям — в репозитории разработки; здесь только то, как всё устроено сейчас.
 
@@ -57,7 +57,7 @@
 
 ### Внешние ссылки
 
-`validate_external_url` / `open_external_link` (Rust) и `ThemeBridge.openUrl` (Kotlin) разрешают только `https://github.com/woparh/wbs-mail` (с путями), `https://wopblockstudio.ru` и точные официальные страницы паролей приложений (с `?`/`#`): `https://myaccount.google.com/apppasswords`, `https://id.yandex.ru/security/app-passwords`, `https://account.mail.ru/user/2-step-auth/passwords/`, `https://account.apple.com/`, `https://login.yahoo.com/account/security`. Мастер открывает их через `openExternalUrl` — на Windows командой Rust, на Android мостом `WBSAndroid.openUrl`. Похожие хосты и пути отклоняются. Ссылки из писем автоматически не открываются.
+`validate_external_url` / `open_external_link` (Rust) и `MainActivity.openUrl` (Kotlin) открывают в системном браузере любые `http(s)`-ссылки с непустым хостом: ссылки из писем, страницы GitHub/WBS и официальные страницы паролей приложений. Остальные схемы (`file:`, `javascript:`, `ms-msdt:`, `data:`, `intent:`, `content:` и т. п.) отклоняются; Rust дополнительно проверяет длину ≤ 4096 и отсутствие управляющих символов/пробелов. В Rust-команде `open_external_link` и в Android-мосте `WBSAndroid.openUrl` используется одна и та же проверка. Ссылки из писем автоматически не открываются — только по клику пользователя; HTML-письма показываются в sandbox-iframe, и клик по ссылке передаётся в `onExternalLink` → `openExternalUrl`.
 
 ## Автообновление (Windows)
 
@@ -69,19 +69,29 @@
 - Приватный ключ подписи (`TAURI_SIGNING_PRIVATE_KEY`) хранится вне репозитория; в репозитории только публичный ключ.
 - Формат `latest.json`: `version`, `notes`, `pub_date`, `platforms["windows-x86_64"] = { signature, url }`. Установщик в релизе называется `WBS-Mail-<версия>-x64-setup.exe`, рядом лежит `.sig`.
 
+## Автообновление (Android, с 0.1.7)
+
+- Манифест — `android.json` в релизе: `{ version, notes?, date?, url, size?, sha256 }`, адрес `https://github.com/woparh/wbs-mail/releases/latest/download/android.json` (переопределяется на этапе сборки переменной `WBS_MAIL_ANDROID_MANIFEST_URL` — для локального стенда разрешены только `http://10.0.2.2:`, `http://127.0.0.1:` и `http://localhost:`). Rust-модуль `android_update.rs`: `android_check_update`, `android_download_update`, `android_install_update`.
+- Скачивается один универсальный APK в `app_cache_dir()/updates/wbs-mail-<версия>.apk`; прогресс отдаётся событием `mail:android-update-progress` не чаще раза в 200 мс. Ссылка на APK допускается только с `https://github.com/woparh/wbs-mail/releases/download/` (и тестового локального стенда), SHA-256 сверяется с манифестом до установки, версия должна быть строго новее установленной.
+- Установка: `ApkUpdateBridge.install(context, path)` через JNI открывает системный установщик через `FileProvider` (`REQUEST_INSTALL_PACKAGES`). Если разрешение «Установка неизвестных приложений» для WBS Mail не выдано, открывается экран настроек `ACTION_MANAGE_UNKNOWN_APP_SOURCES`; после возврата `MainActivity.onResume` вызывает `ApkUpdateBridge.resumePending`. Android в любом случае показывает системное подтверждение установки.
+- В release-сборке R8 переименовывает классы и методы Kotlin-моста, поэтому в `gen/android/app/proguard-rules.pro` закреплено `-keep class ru.wopblockstudio.mail.ApkUpdateBridge { public static <methods>; }` (без этого вызов JNI падал с `Java exception was thrown`). При `JavaException` модуль вызывает `env.exception_describe()` перед очисткой.
+- В интерфейсе: проверка при запуске (как на Windows) и вручную в «О программе»; окно `UpdateDialogs` показывает скачивание APK, проверку суммы и кнопку «Установить». На Android нативного плагина `tauri-plugin-updater` нет — он подключён только под `#[cfg(windows)]`.
+
 ## Android
 
 - Оболочка Tauri Android + `MainActivity.kt`: системные панели, уведомления, выбор файлов, открытие разрешённых ссылок, аппаратная кнопка «Назад».
 - На Android работает тот же реальный движок, что и на Windows (`wbs-mail.sqlite3` в приватной папке приложения): подключение по паролю приложения, IMAP/SMTP, синхронизация, чтение, поиск и отправка.
 - Секреты хранит `AndroidSecretStore` (`apps/desktop/src-tauri/src/android_secrets.rs`) — реализация `SecretStore` поверх JNI-моста `SecretStoreBridge.kt` (`gen/android/app/src/main/java/ru/wopblockstudio/mail/`). Ключ AES-256-GCM создаётся в AndroidKeyStore и не экспортируется; в приватных SharedPreferences `wbs_mail_secrets` пишется только `Base64(IV):Base64(шифртекст)`. Класс моста загружается через `Context.getClassLoader()` и кэшируется глобальной ссылкой JNI, `ndk-context` даёт `JavaVM` и `Context` на рабочих потоках Tauri.
-- Вход через браузер (OAuth) на Android пока не поддерживается: `list_provider_presets` принудительно отдаёт `oauth_ready = false`, мастер скрывает вкладку OAuth; Outlook без OAuth показывает понятное пояснение. Кнопки официальных страниц паролей приложений работают и на Android через `WBSAndroid.openUrl` с тем же точным белым списком.
+- Вход через браузер (OAuth) на Android пока не поддерживается: `list_provider_presets` принудительно отдаёт `oauth_ready = false`, мастер скрывает вкладку OAuth; Outlook без OAuth показывает понятное пояснение. Кнопки официальных страниц паролей приложений и ссылки из писем работают и на Android через `WBSAndroid.openUrl` (любые `http(s)`-ссылки, остальные схемы отклоняются).
+- Массовые действия и корзина: в `MessageList.tsx` режим выбора («Выбрать» → чекбоксы `.msg-check` → «Выбрать все (N)» / «Снять все») и панель `.bulk-bar` с действиями «Прочитано», «Непрочитано», «В архив», «В корзину», а в корзине — «Удалить навсегда». `App.bulkAction` выполняет выбранное через `api.setSeen/archive/trash/deleteForever` для каждого письма и обновляет список. В `Rail` добавлены разделы «Архив» и «Корзина». На Windows и Android; шапка GitHub (`StarBanner`) удалена, на телефоне плашка «Все ящики» вынесена над поиском.
 - На Android почта обновляется сама: при запуске, при возвращении в приложение и раз в минуту, пока оно открыто (на Windows — раз в 3 минуты); в нижней панели `Rail` есть кнопка синхронизации.
 - Секреты не попадают в SQLite и журналы; при удалении ящика `Engine::remove_account` стирает запись из хранилища через тот же мост.
 - Интерфейс на Android — непрозрачный фон-аврора; эффекты жидкого стекла включаются только для `html[data-platform="windows"]`. Трея и тумблера трея нет, `set_tray_behavior`/`set_glass_tint` — no-op, окно закрывается системно, как раньше.
+- Производительность Android (0.1.7): `html[data-platform="android"]` отключает `backdrop-filter` у всех элементов (панели получают плотную заливку `--glass` 0.86/0.94 в тёмной и светлой темах), бесконечную анимацию `aurora-drift` у `.app-bg::after` и блик `sheen`; остаются только снег и точка на панели. Снег (`.snow-layer i`) анимируется через `transform: translate3d(0, var(--snow-size), 0)` на композиторе: слой на тайл выше (`top: calc(-1 * var(--snow-size))`) и сдвигается ровно на высоту повторяющегося фона за цикл (260/420/560 px). На Windows анимация фона и стекло остаются прежними, снег тоже использует transform. Внимание: минификатор Vite/Lightning CSS при указании пары `-webkit-backdrop-filter` + `backdrop-filter` с `!important` может оставить только префиксный вариант; в исходнике задаётся только стандартное `backdrop-filter: none !important`, а префикс минификатор добавляет сам.
 
 ## Безопасность интерфейса
 
-- Строгий CSP в `tauri.conf.json`; HTML писем очищается по белому списку (`sanitize.ts`) и показывается в sandbox-iframe без скриптов; внешние изображения и `cid:`-картинки не загружаются.
+- Строгий CSP в `tauri.conf.json`; HTML писем очищается по белому списку (`sanitize.ts`) и показывается в sandbox-iframe без скриптов. Внешние картинки загружаются командой `fetch_remote_image` (только `http(s)`, публичные адреса, проверка сигнатуры байт, лимиты размера и кэша); `cid:`-вложения подставляются как data URL. Диапазон `198.18.0.0/15` не блокируется: его используют VPN-клиенты с fake-IP DNS, и блокировка ломала загрузку картинок с CDN у таких пользователей. Из DNS-ответа выбирается первый публичный адрес (предпочтительно IPv4), частные адреса пропускаются по одному.
 - Пароли, токены, ключи подписи и `.env` отсутствуют в репозитории; `.gitignore` исключает базы, ключи и артефакты сборки.
 
 ## Сборка и релиз
@@ -100,26 +110,26 @@ npm run tauri build      # NSIS-основа → target\release\bundle\nsis
 
 # фирменный мастер установки WPF вокруг NSIS и подпись внешнего exe
 $env:TAURI_SIGNING_PRIVATE_KEY = '<путь к ключу или base64>'
-node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.6-x64-setup.exe
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.7-x64-setup.exe
 
-# Android (JDK 21, Android SDK/NDK); выравнивание под 16-килобайтные страницы памяти
+# Android (JDK 21, Android SDK/NDK); release-сборка, выравнивание под 16-килобайтные страницы памяти
 $env:RUSTFLAGS = '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384'
-npm run tauri android build -- --debug --apk --target aarch64 armv7 x86_64   # универсальный APK (arm64 + 32-бит ARM + x86_64)
-npm run tauri android build -- --debug --apk --target aarch64               # отдельный arm64
-npm run tauri android build -- --debug --apk --target x86_64                # только эмулятор
+npm run tauri android build -- --apk --target aarch64 armv7 x86_64   # универсальный APK (arm64 + 32-бит ARM + x86_64)
+npm run tauri android build -- --apk --target aarch64               # отдельный arm64
+npm run tauri android build -- --apk --target x86_64                # только эмулятор
 ```
 
-Текущая версия — **0.1.6** (стекло WBSGlass по формулам WBS Kit с отключением нативного Acrylic/Mica при включении, сборный анимированный логотип-конверт WBS, снег на фоне, письма с картинками на светлом листе, согласие с документами один раз, иконка приложения/трея/тоста следует выбранному логотипу, кнопка «Развернуть/Восстановить», трей с меню и настройками уведомлений/закрытия, автозапуск `--autostart` стартует свёрнутым в трей). В релизе `v0.1.6` — установщик Windows, `.sig`, `latest.json` и три Android APK 0.1.6 (universal, arm64-v8a, x86_64; `versionCode` 1006); APK 0.1.5 остаются в релизе `v0.1.5`. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties` (последний генерируется Tauri CLI и в git не входит; `versionCode` = 1000 + patch).
+Текущая версия — **0.1.7** (Android: release-сборка, снег через transform, на Android без живого размытия и анимированного фона; Windows: стекло WBSGlass по формулам WBS Kit с отключением нативного Acrylic/Mica при включении, сборный анимированный логотип-конверт WBS, снег на фоне, письма с картинками на светлом листе, согласие с документами один раз, иконка приложения/трея/тоста следует выбранному логотипу, кнопка «Развернуть/Восстановить», трей с меню и настройками уведомлений/закрытия, автозапуск `--autostart` стартует свёрнутым в трей). В релизе `v0.1.7` — установщик Windows, `.sig`, `latest.json`, `android.json` и один универсальный Android APK 0.1.7 (`wbs-mail-0.1.7-universal.apk`, arm64-v8a + armeabi-v7a + x86_64; `versionCode` 1007); отдельные ABI-APK в релиз не выкладываются, APK 0.1.6 остаются в релизе `v0.1.6`. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties` (последний генерируется Tauri CLI и в git не входит; `versionCode` = 1000 + patch).
 
 Фон адаптивной иконки Android берётся из `gen/android/app/branding/ic_launcher_background.xml`: Tauri CLI при `android build` копирует его в `res/drawable/ic_launcher_background.xml` и перезаписывает ручные правки в `res/`. Менять фон нужно в `branding/` (в 0.1.6 — тёмно-фиолетовый с коралловым свечением под новый конверт WBS).
 
-Публикуемые debug-APK — это собранный Tauri APK, из которого убраны отладочные символы нативных библиотек: каждая `lib/<abi>/libwbs_mail_desktop_lib.so` распаковывается, обрабатывается `llvm-strip --strip-debug` из NDK 27 (220 МБ → ~43 МБ на ABI), возвращается в APK без сжатия (`ZIP_STORED`), после чего APK заново выравнивается и подписывается:
+Публикуемые APK 0.1.7 — release-сборка Tauri (`app-universal-release-unsigned.apk` и варианты по ABI): нативные библиотеки уже собраны с release-профилем и без отладочных символов, поэтому дополнительный `llvm-strip` не нужен (в 0.1.6 APK были debug-сборкой, и символы убирали через `llvm-strip --strip-debug` из NDK 27). Готовый APK выравнивается под 16 КБ и подписывается тем же `debug.keystore`, что и раньше:
 
 ```powershell
-zipalign -f -P 16 4 app-slim.apk app-aligned.apk
+zipalign -f -P 16 4 app-release-unsigned.apk app-aligned.apk
 apksigner sign --ks %USERPROFILE%\.android\debug.keystore --ks-key-alias androiddebugkey `
   --ks-pass pass:android --key-pass pass:android --out app-final.apk app-aligned.apk
 zipalign -c -P 16 4 app-final.apk
 ```
 
-Так `libwbs_mail_desktop_lib.so` остаётся выровненной под 16 КБ (`LOAD ... Align 0x4000`), а APK сохраняет debug-подпись и схемы подписи v2/v3.
+Так `libwbs_mail_desktop_lib.so` остаётся выровненной под 16 КБ (`LOAD ... Align 0x4000`), а APK сохраняет ту же подпись (SHA-256 сертификата `fe459797…e345a`) и схемы подписи v2/v3; release-сборка ставится поверх 0.1.5/0.1.6.
