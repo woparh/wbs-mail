@@ -1,4 +1,4 @@
-# Архитектура WBS Mail (0.1.7)
+# Архитектура WBS Mail (0.1.8)
 
 Краткая и актуальная карта проекта. История решений по версиям — в репозитории разработки; здесь только то, как всё устроено сейчас.
 
@@ -110,7 +110,7 @@ npm run tauri build      # NSIS-основа → target\release\bundle\nsis
 
 # фирменный мастер установки WPF вокруг NSIS и подпись внешнего exe
 $env:TAURI_SIGNING_PRIVATE_KEY = '<путь к ключу или base64>'
-node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.7-x64-setup.exe
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.8-x64-setup.exe
 
 # Android (JDK 21, Android SDK/NDK); release-сборка, выравнивание под 16-килобайтные страницы памяти
 $env:RUSTFLAGS = '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384'
@@ -119,11 +119,11 @@ npm run tauri android build -- --apk --target aarch64               # отдел
 npm run tauri android build -- --apk --target x86_64                # только эмулятор
 ```
 
-Текущая версия — **0.1.7** (Android: release-сборка, снег через transform, на Android без живого размытия и анимированного фона; Windows: стекло WBSGlass по формулам WBS Kit с отключением нативного Acrylic/Mica при включении, сборный анимированный логотип-конверт WBS, снег на фоне, письма с картинками на светлом листе, согласие с документами один раз, иконка приложения/трея/тоста следует выбранному логотипу, кнопка «Развернуть/Восстановить», трей с меню и настройками уведомлений/закрытия, автозапуск `--autostart` стартует свёрнутым в трей). В релизе `v0.1.7` — установщик Windows, `.sig`, `latest.json`, `android.json` и один универсальный Android APK 0.1.7 (`wbs-mail-0.1.7-universal.apk`, arm64-v8a + armeabi-v7a + x86_64; `versionCode` 1007); отдельные ABI-APK в релиз не выкладываются, APK 0.1.6 остаются в релизе `v0.1.6`. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties` (последний генерируется Tauri CLI и в git не входит; `versionCode` = 1000 + patch).
+Текущая версия — **0.1.8** (исправления после 0.1.7: читаемая кнопка «Удалить навсегда» в светлой теме, подпись «Цепочки» скрыта и заголовок списка не обрезается, guard на вложенной кнопке-звёздочке, `aria-multiselectable` и `aria-hidden` у списка, открытое письмо закрывается при массовых archive/trash из любой папки и тост считается по фактическим `deleted`/`trashed`; Android: release-сборка, снег через transform, без живого размытия и анимированного фона; Windows: стекло WBSGlass по формулам WBS Kit с отключением нативного Acrylic/Mica при включении, сборный анимированный логотип-конверт WBS, снег на фоне, письма с картинками на светлом листе, согласие с документами один раз, иконка приложения/трея/тоста следует выбранному логотипу, кнопка «Развернуть/Восстановить», трей с меню и настройками уведомлений/закрытия, автозапуск `--autostart` стартует свёрнутым в трей). В релизе `v0.1.8` — установщик Windows, `.sig`, `latest.json`, `android.json` и один универсальный Android APK 0.1.8 (`wbs-mail-0.1.8-universal.apk`, arm64-v8a + armeabi-v7a + x86_64; `versionCode` 1008); отдельные ABI-APK в релиз не выкладываются, APK 0.1.7 остаются в релизе `v0.1.7`. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties` (последний генерируется Tauri CLI и в git не входит; `versionCode` = 1000 + patch).
 
 Фон адаптивной иконки Android берётся из `gen/android/app/branding/ic_launcher_background.xml`: Tauri CLI при `android build` копирует его в `res/drawable/ic_launcher_background.xml` и перезаписывает ручные правки в `res/`. Менять фон нужно в `branding/` (в 0.1.6 — тёмно-фиолетовый с коралловым свечением под новый конверт WBS).
 
-Публикуемые APK 0.1.7 — release-сборка Tauri (`app-universal-release-unsigned.apk` и варианты по ABI): нативные библиотеки уже собраны с release-профилем и без отладочных символов, поэтому дополнительный `llvm-strip` не нужен (в 0.1.6 APK были debug-сборкой, и символы убирали через `llvm-strip --strip-debug` из NDK 27). Готовый APK выравнивается под 16 КБ и подписывается тем же `debug.keystore`, что и раньше:
+Публикуемые APK 0.1.8 — release-сборка Tauri (`app-universal-release-unsigned.apk` и варианты по ABI), как в 0.1.7: нативные библиотеки уже собраны с release-профилем и без отладочных символов, поэтому дополнительный `llvm-strip` не нужен (в 0.1.6 APK были debug-сборкой, и символы убирали через `llvm-strip --strip-debug` из NDK 27). Готовый APK выравнивается под 16 КБ и подписывается тем же `debug.keystore`, что и раньше:
 
 ```powershell
 zipalign -f -P 16 4 app-release-unsigned.apk app-aligned.apk
@@ -132,4 +132,4 @@ apksigner sign --ks %USERPROFILE%\.android\debug.keystore --ks-key-alias android
 zipalign -c -P 16 4 app-final.apk
 ```
 
-Так `libwbs_mail_desktop_lib.so` остаётся выровненной под 16 КБ (`LOAD ... Align 0x4000`), а APK сохраняет ту же подпись (SHA-256 сертификата `fe459797…e345a`) и схемы подписи v2/v3; release-сборка ставится поверх 0.1.5/0.1.6.
+Так `libwbs_mail_desktop_lib.so` остаётся выровненной под 16 КБ (`LOAD ... Align 0x4000`), а APK сохраняет ту же подпись (SHA-256 сертификата `fe459797…e345a`) и схемы подписи v2/v3; release-сборка ставится поверх 0.1.6/0.1.7.
