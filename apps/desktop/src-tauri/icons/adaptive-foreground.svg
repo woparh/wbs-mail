@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <defs>
+    <filter id="drop" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#05070f" flood-opacity=".78"/>
+      <feDropShadow dx="0" dy="0" stdDeviation="9" flood-color="#8b5cf6" flood-opacity=".4"/>
+    </filter>
+  </defs>
+  <g transform="translate(0.82 7.45) scale(0.1818)">
+    <g filter="url(#drop)">
+      <circle cx="190" cy="256" r="114" fill="#0a0e1e" fill-opacity=".2" stroke="#e8ecf8" stroke-width="28"/>
+      <path d="M128 196 L169 322 L198 250 L231 322 L270 190" fill="none" stroke="#e8ecf8" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M324 208 C 342 182 360 234 378 208 C 396 182 414 234 432 208 C 448 184 462 226 474 206" fill="none" stroke="#e8ecf8" stroke-width="26" stroke-linecap="round"/>
+      <path d="M324 256 C 342 230 360 282 378 256 C 396 230 414 282 432 256 C 448 232 462 274 474 254" fill="none" stroke="#e8ecf8" stroke-width="26" stroke-linecap="round" opacity=".86"/>
+      <path d="M324 304 C 342 278 360 330 378 304 C 396 278 414 330 432 304 C 448 280 462 322 474 302" fill="none" stroke="#e8ecf8" stroke-width="26" stroke-linecap="round" opacity=".7"/>
+    </g>
+  </g>
+</svg>

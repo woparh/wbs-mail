@@ -1,0 +1,92 @@
+# Архитектура WBS Mail (0.1.1)
+
+Краткая и актуальная карта проекта. История решений по версиям — в репозитории разработки; здесь только то, как всё устроено сейчас.
+
+## Состав репозитория
+
+| путь | назначение |
+|---|---|
+| `crates/mail-domain` | модель писем, ящиков, папок, запросов и результатов отправки |
+| `crates/mail-store` | SQLite-хранилище: аккаунты, письма, папки, FTS5-поиск, очередь исходящих |
+| `crates/mail-protocol` | IMAP, SMTP, MIME, OAuth 2.0 + PKCE, `SecretStore` (Windows Credential Manager через `keyring`) |
+| `crates/mail-sync` | `Engine`: синхронизация папок, единая лента, действия над письмами, отправка и outbox |
+| `crates/mail-cli` | служебная командная строка для разработки |
+| `apps/desktop/src-tauri` | Tauri 2-оболочка: команды, системные уведомления, автообновление, интеграция Android |
+| `apps/desktop/src` | интерфейс: React 19 + TypeScript + Vite 8 |
+| `docs/screens` | скриншоты для README |
+
+## Движок и данные
+
+- `Engine` работает поверх `Store` (SQLite) и `MailBackend`. В приложении используется `ImapBackend` (реальные IMAP/SMTP-серверы); `MockBackend` остаётся только в тестах и CLI.
+- База на Windows: `%APPDATA%\ru.wopblockstudio.mail\wbs-mail.sqlite3`. Настройки интерфейса — в `localStorage` WebView.
+- Пароли приложений и OAuth-токены на Windows хранятся в Windows Credential Manager (служба `wbs-mail`) через `KeyringSecretStore`; в SQLite и журналы не попадают.
+- Секреты OAuth-приложений провайдеров задаются переменными окружения `WBSMAIL_*_CLIENT_ID` / `_CLIENT_SECRET` и в сборку не встраиваются.
+- Соединения с почтой — только TLS/STARTTLS.
+
+## Tauri-оболочка (Windows)
+
+`AppState` (`apps/desktop/src-tauri/src/lib.rs`) содержит `real_engine: Option<Arc<Engine>>` и `real_support_note`.
+
+- На Windows движок открывается при старте на `wbs-mail.sqlite3`. База может быть пустой: тогда bootstrap возвращает `accounts: []`, и интерфейс показывает экран знакомства с предложением подключить почту.
+- `active_engine()` возвращает движок или понятную платформенную заметку (для Android, где движок пока не создаётся).
+- Демо-движка и демо-базы больше нет. Устаревший файл `wbs-mail-demo.sqlite3` (и его `-wal`/`-shm`) удаляется при старте.
+- `Bootstrap { accounts, version, real_accounts_supported, real_accounts_note }` — стартовые данные интерфейса.
+
+Основные команды: `get_bootstrap`, `list_inbox`, `open_message`, `set_seen`, `set_flagged`, `mark_answered`, `archive_message`, `trash_message`, `delete_forever`, `sync_all`, `send_mail`, `list_outbox`, `flush_outbox`, `notify_incoming_mail`, `read_local_files`, `get_autostart`, `set_autostart`, `open_notification_settings`, `set_glass_tint`, `list_provider_presets`, `connect_account_password`, `remove_account`, `oauth_start`, `oauth_status`, `oauth_reopen`, `oauth_cancel`, `open_external_link`, `check_for_update`, `install_update`.
+
+### Подключение ящика
+
+1. Мастер `ConnectWizard.tsx` показывает пресеты (Gmail, Яндекс Почта, VK Mail / Mail.ru, Outlook / Microsoft 365, iCloud, Yahoo, свой IMAP/SMTP).
+2. Пароль приложения проверяется входом IMAP до сохранения. Только после успешной проверки аккаунт пишется в SQLite, секрет — в Credential Manager, затем запускается первая синхронизация.
+3. OAuth 2.0 + PKCE открывает системный браузер, ждёт ответ на `127.0.0.1:53682` и сохраняет токены в Credential Manager. Кнопка доступна, когда для провайдера заданы переменные окружения.
+4. Удаление ящика стирает его локальный кеш, очередь и секрет; письма на сервере не затрагиваются. После удаления последнего ящика снова открывается экран знакомства.
+
+### Уведомления
+
+- Windows: WinRT toast через `tauri-winrt-notification`; AUMID `ru.wopblockstudio.mail` регистрируется в HKCU, иконка-штемпель пишется в папку данных. Клик открывает письмо (`mail:notification-tap`).
+- Android: `MainActivity.kt` показывает уведомление через `NotificationCompat` с фирменной разметкой; payload не содержит демо-признаков.
+
+### Внешние ссылки
+
+`validate_external_url` / `open_external_link` (Rust) и `ThemeBridge.openUrl` (Kotlin) разрешают только `https://github.com/woparh/wbs-mail` (с путями) и `https://wopblockstudio.ru`. Ссылки из писем автоматически не открываются.
+
+## Автообновление (Windows)
+
+- Плагин `tauri-plugin-updater` подключается только под `#[cfg(windows)]`; в `tauri.conf.json` включён `createUpdaterArtifacts`, прописан публичный ключ и endpoint `https://github.com/woparh/wbs-mail/releases/latest/download/latest.json`.
+- Команда `check_for_update` возвращает `{ available, version, notes, date }`; `install_update` запускает `download_and_install()` и шлёт событие `mail:update-progress` (`{ phase, downloaded, total }`).
+- В интерфейсе: тихая проверка при запуске (~2,6 с), ручная проверка в «Настройки → О программе» и в окне «Что нового», окно `UpdateDialog` с прогрессом, установка в пассивном режиме NSIS и перезапуск приложения.
+- После запуска новой версии `App.tsx` сравнивает `wbs-mail-last-run-version` с версией из bootstrap и один раз показывает `AfterUpdateDialog`.
+- Приватный ключ подписи (`TAURI_SIGNING_PRIVATE_KEY`) хранится вне репозитория; в репозитории только публичный ключ.
+- Формат `latest.json`: `version`, `notes`, `pub_date`, `platforms["windows-x86_64"] = { signature, url }`. Установщик в релизе называется `WBS-Mail-<версия>-x64-setup.exe`, рядом лежит `.sig`.
+
+## Android
+
+- Оболочка Tauri Android + `MainActivity.kt`: системные панели, уведомления, выбор файлов, открытие разрешённых ссылок, аппаратная кнопка «Назад».
+- Системное хранилище секретов (Android Keystore) ещё не подключено, поэтому `real_accounts_supported = false`: приложение показывает экран знакомства с пояснением, а настройки, «Что нового» и документы доступны.
+- Интерфейс на Android — непрозрачный фон-аврора; эффекты жидкого стекла включаются только для `html[data-platform="windows"]`.
+
+## Безопасность интерфейса
+
+- Строгий CSP в `tauri.conf.json`; HTML писем очищается по белому списку (`sanitize.ts`) и показывается в sandbox-iframe без скриптов; внешние изображения и `cid:`-картинки не загружаются.
+- Пароли, токены, ключи подписи и `.env` отсутствуют в репозитории; `.gitignore` исключает базы, ключи и артефакты сборки.
+
+## Сборка и релиз
+
+```powershell
+# из корня
+cargo test --workspace
+cargo test --manifest-path apps\desktop\src-tauri\Cargo.toml --lib
+
+# интерфейс и приложение
+cd apps\desktop
+npm install
+npm run build
+npm run tauri dev
+npm run tauri build      # NSIS + .sig при заданном TAURI_SIGNING_PRIVATE_KEY
+
+# Android (JDK 21, Android SDK/NDK)
+npm run tauri android build -- --debug --apk --target x86_64
+npm run tauri android build -- --debug --apk --target aarch64
+```
+
+Релиз `v0.1.1`: установщик Windows, `.sig`, `latest.json` и два APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml` и `tauri.conf.json`.

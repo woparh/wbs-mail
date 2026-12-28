@@ -1,0 +1,918 @@
+/* ==========================================================================
+   WBS Mail 0.4.0 — connection wizard and «Почта» account settings.
+   Loaded last so the wizard, account cards and sidebar CTA refine the
+   0.3.0 glass primitives without duplicating them.
+   ========================================================================== */
+
+/* Toasts must stay readable above Settings (z 100) and the wizard (z 110). */
+.toast {
+  z-index: 140;
+}
+
+/* ----- 1. Sidebar: connect / add mailbox ----- */
+.accounts-placeholder-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.accounts-connect-btn {
+  align-self: stretch;
+  height: 34px;
+  margin-top: 10px;
+  padding: 0 11px;
+  border-color: color-mix(in srgb, var(--accent-1) 38%, var(--stroke));
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent-2) 22%, transparent),
+      color-mix(in srgb, var(--accent-2) 10%, transparent)
+    ),
+    color-mix(in srgb, var(--glass-hi) 55%, transparent);
+  font-size: 12.5px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.accounts-connect-btn svg {
+  color: var(--accent-text);
+}
+.accounts-connect-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent-1) 58%, transparent);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent-2) 30%, transparent),
+      color-mix(in srgb, var(--accent-2) 16%, transparent)
+    ),
+    var(--glass-hi);
+}
+.accounts-add-btn {
+  width: 100%;
+  height: 34px;
+  margin-top: 6px;
+  justify-content: flex-start;
+  padding: 0 10px;
+  border-style: dashed;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.accounts-add-btn svg {
+  color: var(--accent-text);
+}
+.accounts-add-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent-1) 42%, var(--stroke));
+  background: var(--glass-hi);
+}
+
+/* ----- 2. Settings → «Почта» ----- */
+.accounts-pane {
+  gap: 13px;
+}
+.accounts-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 26px 22px 24px;
+  border-radius: 18px;
+  text-align: center;
+}
+.accounts-empty-icon {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--accent-1) 32%, transparent);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--accent-2) 18%, transparent);
+  color: var(--accent-text);
+  box-shadow:
+    0 12px 26px -14px rgb(var(--accent-rgb) / 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.accounts-empty h3 {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--text);
+}
+.accounts-empty p {
+  margin: 0;
+  max-width: 440px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.accounts-empty .accounts-empty-sub {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.accounts-empty .btn {
+  margin-top: 6px;
+  height: 36px;
+}
+.accounts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+.accounts-head h3 {
+  margin: 0;
+}
+.accounts-head p {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.accounts-head .btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.accounts-card {
+  padding: 11px 12px;
+  border-radius: 15px;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.accounts-card.confirming {
+  border-color: color-mix(in srgb, #ff5d6c 38%, transparent);
+  background: color-mix(in srgb, #ff5d6c 7%, var(--glass-low));
+}
+.accounts-card-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+.accounts-card-avatar {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.accounts-card-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.accounts-card-text strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.accounts-card-email {
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.accounts-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+.accounts-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 7px;
+  border: 1px solid var(--stroke);
+  border-radius: 999px;
+  background: var(--glass-hi);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.accounts-card-sync {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+.accounts-card-side {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.accounts-unread {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--accent-1) 32%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-2) 22%, transparent);
+  color: var(--accent-text);
+  font-size: 10.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.accounts-delete-btn {
+  height: 30px;
+  padding: 0 9px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.accounts-delete-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, #ff5d6c 16%, transparent);
+  color: #ffb3bb;
+}
+:root[data-theme="light"] .accounts-delete-btn:hover:not(:disabled) {
+  color: #b42318;
+}
+.accounts-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 11px;
+  padding-top: 11px;
+  border-top: 1px solid color-mix(in srgb, #ff5d6c 22%, var(--stroke));
+}
+.accounts-confirm-text strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.accounts-confirm-text p {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.accounts-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.accounts-confirm-actions .btn {
+  height: 33px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+.accounts-security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 13px;
+  border: 1px solid var(--stroke);
+  border-radius: 13px;
+  background: var(--glass-low);
+}
+.accounts-security-note > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+.accounts-security-note p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.accounts-security-note strong {
+  font-weight: 650;
+  color: var(--text);
+}
+.btn.danger {
+  border-color: color-mix(in srgb, #ff5d6c 42%, transparent);
+  background: color-mix(in srgb, #ff5d6c 19%, transparent);
+  color: #ffd0d6;
+}
+.btn.danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, #ff5d6c 62%, transparent);
+  background: color-mix(in srgb, #ff5d6c 30%, transparent);
+  box-shadow:
+    0 8px 22px -10px rgba(255, 93, 108, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+:root[data-theme="light"] .btn.danger {
+  border-color: color-mix(in srgb, #e23e56 36%, transparent);
+  background: color-mix(in srgb, #ff5d6c 12%, #ffffff);
+  color: #b42318;
+}
+
+/* ----- 3. Connection wizard shell ----- */
+.connect-backdrop {
+  z-index: 110;
+}
+.connect {
+  width: min(720px, 100%);
+  max-height: min(780px, calc(100dvh - 40px));
+  background: var(--panel-glow), var(--panel-grad), var(--glass-strong);
+  box-shadow:
+    0 44px 110px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  animation: pop-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+html[data-platform="windows"] .connect {
+  backdrop-filter: blur(34px) saturate(190%) brightness(1.05);
+}
+.connect-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 14px 12px 18px;
+  border-bottom: 1px solid var(--stroke);
+}
+.connect-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.connect-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  padding: 16px 18px 18px;
+}
+.connect-section-title {
+  margin: 0 0 9px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.connect-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 12px 18px 15px;
+  border-top: 1px solid var(--stroke);
+  background: color-mix(in srgb, var(--bg-1) 26%, transparent);
+}
+:root[data-theme="light"] .connect-foot {
+  background: color-mix(in srgb, #ffffff 38%, transparent);
+}
+.connect-foot.end {
+  justify-content: flex-end;
+}
+.connect-foot .btn {
+  min-height: 36px;
+}
+
+/* ----- 4. Step 1: provider cards and email ----- */
+.provider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.provider-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 9px 26px 9px 11px;
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  background: var(--glass-low);
+  color: var(--text);
+  text-align: left;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.provider-card:hover {
+  border-color: color-mix(in srgb, var(--pcolor, var(--accent-1)) 38%, var(--stroke));
+  background: var(--glass-hi);
+}
+.provider-card.active {
+  border-color: color-mix(in srgb, var(--pcolor, var(--accent-1)) 62%, transparent);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--pcolor, var(--accent-2)) 16%, var(--glass-hi)),
+    var(--glass-low)
+  );
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--pcolor, var(--accent-2)) 12%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.provider-card.custom {
+  grid-column: 1 / -1;
+}
+.provider-badge {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--pcolor, var(--accent-1)) 45%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--pcolor, var(--accent-2)) 24%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.provider-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.provider-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.provider-domain {
+  overflow: hidden;
+  font-size: 10.5px;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.provider-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 19px;
+  height: 19px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--pcolor, var(--accent-1)) 58%, transparent);
+  border-radius: 50%;
+  background: var(--glass-strong);
+  color: var(--text);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+/* ----- 5. Forms: shared inputs, notes and errors ----- */
+.connect-form {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.connect-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 10px;
+}
+.connect-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.connect-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.connect-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--stroke);
+  border-radius: 11px;
+  outline: none;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 13px;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.connect-input::placeholder {
+  color: var(--text-3);
+}
+.connect-input:focus {
+  border-color: color-mix(in srgb, var(--accent-1) 58%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-2) 18%, transparent);
+}
+.connect-input:disabled {
+  opacity: 0.62;
+}
+.connect-input option {
+  background: var(--bg-2);
+  color: var(--text);
+}
+:root[data-theme="light"] .connect-input option {
+  background: #ffffff;
+  color: var(--text);
+}
+.connect-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+.connect-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 11px;
+  border: 1px solid color-mix(in srgb, #ff5d6c 34%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, #ff5d6c 16%, transparent);
+  color: #ffb3bb;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.connect-error svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+.connect-error span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:root[data-theme="light"] .connect-error {
+  background: color-mix(in srgb, #ff5d6c 9%, #ffffff);
+  color: #b42318;
+}
+.connect-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  background: var(--glass-low);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.connect-note > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+.connect-note p {
+  min-width: 0;
+  margin: 0;
+}
+.connect-note strong {
+  font-weight: 650;
+  color: var(--text);
+}
+.connect-note code {
+  padding: 1px 5px;
+  border: 1px solid var(--stroke);
+  border-radius: 5px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.connect-note.warn {
+  border-color: color-mix(in srgb, #f59e0b 34%, transparent);
+  background: color-mix(in srgb, #f59e0b 12%, transparent);
+  color: #92400e;
+}
+.connect-note.warn > svg {
+  color: #b45309;
+}
+:root[data-theme="dark"] .connect-note.warn {
+  color: #fde68a;
+}
+:root[data-theme="dark"] .connect-note.warn > svg {
+  color: #fbbf24;
+}
+.connect-section-title + .provider-grid {
+  margin-bottom: 0;
+}
+
+/* ----- 6. Step 2: summary, auth mode, custom servers ----- */
+.connect-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  background: var(--glass-low);
+}
+.connect-summary-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.connect-summary-text strong,
+.connect-summary-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.connect-summary-text strong {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+.connect-summary-text small {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.connect-change {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.connect-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--stroke);
+  border-radius: 13px;
+  background: var(--glass-low);
+}
+.connect-mode {
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+.connect-mode:hover:not(:disabled) {
+  background: var(--glass-hi);
+  color: var(--text);
+}
+.connect-mode.active {
+  border-color: color-mix(in srgb, var(--accent-1) 28%, transparent);
+  background: color-mix(in srgb, var(--accent-2) 18%, transparent);
+  color: var(--accent-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.connect-custom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.connect-server {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  background: var(--glass-low);
+}
+.connect-server-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.connect-server-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 8px;
+}
+
+/* ----- 7. Loading, unavailable, OAuth waiting and success ----- */
+.connect-loading {
+  justify-content: center;
+  align-self: center;
+  padding: 26px 0;
+}
+.connect-unavailable,
+.connect-wait,
+.connect-success {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.connect-unavailable {
+  padding: 20px 8px 14px;
+}
+.connect-unavailable h3,
+.connect-wait h3,
+.connect-success h3 {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.connect-unavailable p,
+.connect-wait > p,
+.connect-success-sub {
+  margin: 0;
+  max-width: 480px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.connect-unavailable .btn {
+  margin-top: 6px;
+}
+.connect-wait-orb {
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--accent-1) 32%, transparent);
+  border-radius: 19px;
+  background: color-mix(in srgb, var(--accent-2) 17%, transparent);
+  color: var(--accent-text);
+  box-shadow:
+    0 0 0 8px color-mix(in srgb, var(--accent-2) 8%, transparent),
+    0 18px 36px -16px rgb(var(--accent-rgb) / 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.connect-unavailable .connect-wait-orb {
+  border-radius: 50%;
+}
+.connect-wait {
+  padding: 18px 8px 10px;
+}
+.connect-wait .connect-note,
+.connect-wait .connect-error {
+  width: 100%;
+  max-width: 520px;
+  text-align: left;
+}
+.connect-wait-meta {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+.connect-wait-meta code {
+  font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+  overflow-wrap: anywhere;
+}
+.connect-success-icon {
+  width: 66px;
+  height: 66px;
+  display: grid;
+  place-items: center;
+  border-radius: 20px;
+  background: var(--grad);
+  color: #ffffff;
+  box-shadow:
+    0 18px 40px -14px rgb(var(--accent-rgb) / 0.95),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+}
+.connect-success-mail {
+  margin: 0;
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.connect-success-mail strong {
+  font-weight: 650;
+  color: var(--text);
+}
+.connect-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  width: 100%;
+  max-width: 390px;
+  margin-top: 4px;
+}
+.connect-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 12px 11px;
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  background: var(--glass-low);
+  box-shadow: var(--inset-hi);
+}
+.connect-stat strong {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.connect-stat span {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.connect-success .connect-note {
+  width: 100%;
+  max-width: 540px;
+  text-align: left;
+}
+
+/* ----- 8. Phones / small windows ----- */
+@media (max-width: 780px), (max-height: 520px) and (orientation: landscape) {
+  .connect-backdrop {
+    align-items: end;
+    padding: 10px;
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    padding-right: calc(10px + env(safe-area-inset-right, 0px));
+    padding-bottom: calc(
+      10px + max(env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px))
+    );
+    padding-left: calc(10px + env(safe-area-inset-left, 0px));
+  }
+  .connect {
+    width: 100%;
+    max-height: calc(
+      100dvh - 20px - env(safe-area-inset-top, 0px) -
+        max(env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px))
+    );
+  }
+  .connect-head {
+    padding: 13px 11px 10px 14px;
+  }
+  .connect-body {
+    gap: 13px;
+    padding: 14px 14px 16px;
+  }
+  .connect-foot {
+    padding: 10px 14px 13px;
+  }
+  .connect-row,
+  .connect-custom {
+    grid-template-columns: 1fr;
+  }
+  .provider-grid {
+    grid-template-columns: 1fr;
+  }
+  .provider-card.custom {
+    grid-column: auto;
+  }
+  .connect-unavailable,
+  .connect-wait,
+  .connect-success {
+    padding-top: 12px;
+  }
+  .accounts-head {
+    align-items: flex-start;
+  }
+  .accounts-card-row {
+    flex-wrap: wrap;
+  }
+  .accounts-card-side {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    margin-left: 49px;
+  }
+}

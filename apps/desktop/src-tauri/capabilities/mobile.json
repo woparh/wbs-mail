@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "mobile",
+  "description": "Права Android-оболочки WBS Mail: системная кнопка «Назад», события и выход из приложения.",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["core:default", "core:app:allow-exit"]
+}

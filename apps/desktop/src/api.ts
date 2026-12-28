@@ -1,0 +1,120 @@
+// Thin typed wrappers over Tauri commands. Every command maps 1:1 to a method of the
+// Rust `Engine`; nothing is cached here, the SQLite store remains the single source of truth.
+
+import { invoke } from "@tauri-apps/api/core";
+import type { MailNotificationPayload } from "./platform";
+import type {
+  AccountSync,
+  AutostartState,
+  Bootstrap,
+  ConnectOutcome,
+  ConnectPasswordRequest,
+  FlushOutboxReport,
+  InboxPage,
+  LocalAttachment,
+  MessageDetail,
+  OAuthFlowStatus,
+  OAuthStart,
+  OutboxItem,
+  ProviderKind,
+  ProviderPreset,
+  SendDraft,
+  SendReceipt,
+  UnifiedQuery,
+  UpdateInfo,
+} from "./types";
+
+export const api = {
+  bootstrap: () => invoke<Bootstrap>("get_bootstrap"),
+
+  listInbox: (query: UnifiedQuery) => invoke<InboxPage>("list_inbox", { query }),
+
+  openMessage: (id: number) => invoke<MessageDetail | null>("open_message", { id }),
+
+  setSeen: (id: number, mailboxId: string, seen: boolean) =>
+    invoke<void>("set_seen", { id, mailboxId, seen }),
+
+  setFlagged: (id: number, mailboxId: string, flagged: boolean) =>
+    invoke<void>("set_flagged", { id, mailboxId, flagged }),
+
+  markAnswered: (id: number, mailboxId: string, answered: boolean) =>
+    invoke<void>("mark_answered", { id, mailboxId, answered }),
+
+  archive: (id: number, mailboxId: string) =>
+    invoke<void>("archive_message", { id, mailboxId }),
+
+  trash: (id: number, mailboxId: string) => invoke<void>("trash_message", { id, mailboxId }),
+
+  deleteForever: (id: number, mailboxId: string) =>
+    invoke<void>("delete_forever", { id, mailboxId }),
+
+  syncAll: () => invoke<AccountSync[]>("sync_all"),
+
+  /** Shows a real desktop system notification (Windows toast) for a freshly arrived letter. */
+  notifyIncomingMail: (payload: MailNotificationPayload) =>
+    invoke<void>("notify_incoming_mail", { payload }),
+
+  sendMail: (accountId: string, draft: SendDraft) =>
+    invoke<SendReceipt>("send_mail", { accountId, draft }),
+
+  listOutbox: (accountId: string | null = null) =>
+    invoke<OutboxItem[]>("list_outbox", { accountId }),
+
+  flushOutbox: (accountId: string | null = null) =>
+    invoke<FlushOutboxReport>("flush_outbox", { accountId }),
+
+  /** Reads files dropped onto the window from Explorer (base64 payloads, limits enforced natively). */
+  readLocalFiles: (paths: string[]) => invoke<LocalAttachment[]>("read_local_files", { paths }),
+
+  /** Windows per-user sign-in launch switch stored in HKCU\...\Run. */
+  getAutostart: () => invoke<AutostartState>("get_autostart"),
+
+  setAutostart: (enabled: boolean) => invoke<AutostartState>("set_autostart", { enabled }),
+
+  /** Re-tints the native acrylic backdrop for the current light/dark theme. */
+  setGlassTint: (theme: string) => invoke<void>("set_glass_tint", { theme }),
+
+  /** Opens the Windows system notification settings page. */
+  openNotificationSettings: () => invoke<void>("open_notification_settings"),
+
+  /** Provider presets for the connection wizard, including OAuth readiness (never secrets). */
+  listProviderPresets: () => invoke<ProviderPreset[]>("list_provider_presets"),
+
+  /** Tests IMAP login, saves the account (secret in Credential Manager) and runs first sync. */
+  connectAccountPassword: (request: ConnectPasswordRequest) =>
+    invoke<ConnectOutcome>("connect_account_password", { request }),
+
+  /** Removes a real account with its local cache and secret; returns the updated bootstrap. */
+  removeAccount: (accountId: string) => invoke<Bootstrap>("remove_account", { accountId }),
+
+  /** Starts OAuth 2.0 + PKCE and opens the system browser; the result is polled via oauthStatus. */
+  oauthStart: (provider: ProviderKind, email: string, displayName: string) =>
+    invoke<OAuthStart>("oauth_start", { provider, email, displayName }),
+
+  oauthStatus: (flowId: string) => invoke<OAuthFlowStatus>("oauth_status", { flowId }),
+
+  /** Reopens the same authorization URL if the browser tab was closed. */
+  oauthReopen: (flowId: string) => invoke<void>("oauth_reopen", { flowId }),
+
+  oauthCancel: (flowId: string) => invoke<void>("oauth_cancel", { flowId }),
+
+  /** Opens an allow-listed GitHub / WBS page in the system browser (desktop). */
+  openExternalLink: (url: string) => invoke<void>("open_external_link", { url }),
+
+  /** Checks GitHub Releases for a new signed Windows build. */
+  checkForUpdate: () => invoke<UpdateInfo>("check_for_update"),
+
+  /** Downloads, verifies and installs the pending Windows update (the app exits to update). */
+  installUpdate: () => invoke<void>("install_update"),
+};
+
+/** Tauri prefixes command errors as plain strings; normalize anything to a readable message. */
+export function errorText(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+}

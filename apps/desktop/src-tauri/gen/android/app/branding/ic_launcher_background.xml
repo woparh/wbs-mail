@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- WBS amethyst canon gradient: #c4a9ff -> #8b5cf6 -> #22d3ee -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:type="linear"
+                android:startColor="#FFC4A9FF"
+                android:centerColor="#FF8B5CF6"
+                android:endColor="#FF22D3EE" />
+        </shape>
+    </item>
+    <!-- deep navy glaze on the lower-right, canon #05070f / #0a0e1e -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:gradientRadius="76dp"
+                android:centerX="0.92"
+                android:centerY="0.97"
+                android:startColor="#E605070F"
+                android:centerColor="#590A0E1E"
+                android:endColor="#0005070F" />
+        </shape>
+    </item>
+</layer-list>

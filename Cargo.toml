@@ -1,0 +1,51 @@
+[workspace]
+resolver = "3"
+members = ["crates/mail-domain", "crates/mail-store", "crates/mail-protocol", "crates/mail-sync", "crates/mail-cli"]
+exclude = ["apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.1"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+[workspace.dependencies]
+wbs-mail-domain = { path = "crates/mail-domain" }
+wbs-mail-store = { path = "crates/mail-store" }
+wbs-mail-protocol = { path = "crates/mail-protocol" }
+wbs-mail-sync = { path = "crates/mail-sync" }
+
+async-imap = { version = "0.12", default-features = false, features = ["runtime-tokio"] }
+async-trait = "0.1"
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+html2text = { version = "0.17", features = ["css"] }
+lettre = { version = "0.11.27", default-features = false, features = ["tokio1", "tokio1-rustls-tls", "builder", "smtp-transport", "hostname"] }
+mail-builder = { version = "2.1", default-features = false }
+mail-parser = { version = "1.1.2", features = ["full_encoding"] }
+oauth2 = { version = "5.0", default-features = false, features = ["reqwest", "rustls-tls"] }
+# 0.12 is required so the client type matches the one `oauth2` 5.0 implements `AsyncHttpClient` for.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "time", "io-util", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tracing = "0.1"
+url = "2"
+webpki-roots = "1.0"
+zeroize = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"

@@ -1,0 +1,98 @@
+# WBS Mail
+
+[Русский](README.md) · **English**
+
+**All your mailboxes in one window.** Gmail, Yandex Mail, VK Mail, Outlook, iCloud, Yahoo and your own IMAP/SMTP server — in a single feed with search, conversations, attachments and notifications. Calm dark glass in the WBS colours, plus a light theme when you prefer it brighter.
+
+A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **0.1.1** · Windows 10/11 x64 · Android (early build) · open source
+
+[![Download for Windows](https://img.shields.io/badge/download-Windows-7655c6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/woparh/wbs-mail/releases/latest)
+[![Android APK](https://img.shields.io/badge/APK-Android-22d3ee?style=for-the-badge&logo=android&logoColor=0a0e1e)](https://github.com/woparh/wbs-mail/releases/latest)
+[![MIT License](https://img.shields.io/badge/license-MIT-b29aff?style=for-the-badge&logo=opensourceinitiative&logoColor=0a0e1e)](LICENSE)
+[![GitHub](https://img.shields.io/badge/GitHub-woparh%2Fwbs--mail-0a0e1e?style=for-the-badge&logo=github&logoColor=white)](https://github.com/woparh/wbs-mail)
+
+> [!IMPORTANT]
+> **WBS Mail is an early public release.** On Windows you can connect real mailboxes and use the app every day. On Android the build only introduces the interface, settings and documents for now — mailbox support is coming in later versions.
+> The demo mode is gone: WBS Mail works only with your real mail.
+
+---
+
+## Screenshots
+
+| | |
+|-|-|
+| **First launch** — WBS Mail invites you to connect a mailbox | **What's new** — human-readable changes |
+| ![First launch](docs/screens/01-welcome.webp) | ![What's new](docs/screens/02-whats-new.webp) |
+| **After an update** — highlights of the new version | **About** — version, updates and documents |
+| ![After an update](docs/screens/03-update.webp) | ![About](docs/screens/04-about.webp) |
+| **Privacy policy** — read right inside the app | **Connect mail** — Gmail, Yandex, VK Mail, Outlook or your own server |
+| ![Privacy policy](docs/screens/05-privacy.webp) | ![Connect mail](docs/screens/06-connect.webp) |
+| **Light theme** — the same window in milky glass | |
+| ![Light theme](docs/screens/07-light.webp) | |
+
+---
+
+## What it does
+
+- **One feed for every mailbox:** Gmail, Yandex Mail, VK Mail / Mail.ru, Outlook / Microsoft 365, iCloud Mail, Yahoo Mail and a custom IMAP/SMTP server.
+- **Careful sign-in:** app passwords are checked before saving; OAuth browser sign-in is available for providers where it is configured. Passwords and tokens live in Windows Credential Manager, never in the mail database.
+- **Reading:** folders, conversations, All / Unread / Flagged filters, local search, clean HTML in a sandboxed frame without scripts, external images blocked, attachments saved in one click.
+- **Writing:** new letters and replies, attachments up to 25 MB each and 50 MB total, drag-and-drop from Explorer on Windows. If the server is offline, the message waits in Outbox and is sent when the connection returns.
+- **Notifications and startup:** native Windows notifications with sender, subject and preview; click opens the letter in WBS Mail. Optional launch at Windows sign-in.
+- **Looks:** dark and light themes, real Windows acrylic glass, seven accents (Amethyst by default, Coral, Ice, Pistachio, Amber, Fuchsia, Steel) and the WBS ANS-Regular typeface.
+- **Updates:** on Windows the app checks GitHub Releases, shows the changes, downloads a signed installer and updates in place while keeping mailboxes, mail and settings. After an update it shows a one-time welcome dialog with the highlights.
+- **Privacy:** no ads, analytics or telemetry. Mail travels only between your computer and your mail server over TLS/STARTTLS. Signed updates are verified before installation.
+
+Full documents: [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md), [LICENSE](LICENSE), [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), [SECURITY.md](SECURITY.md). The in-app documents are in Russian, matching the interface.
+
+---
+
+## Installation
+
+Ready builds are on the [Releases](https://github.com/woparh/wbs-mail/releases/latest) page:
+
+| file | what it is |
+|---|---|
+| `WBS-Mail-0.1.1-x64-setup.exe` | Windows 10/11 x64 installer (Start menu and desktop shortcut, uninstall via Apps) |
+| `wbs-mail-0.1.1-x86_64-debug.apk` | Android x86_64 (emulator and x86_64 devices) |
+| `wbs-mail-0.1.1-arm64-v8a-debug.apk` | Android arm64 (most phones and tablets) |
+| `latest.json`, `*.sig` | Windows auto-update files downloaded by the app itself |
+
+On first launch choose a mail provider, enter your address and an app password — WBS Mail verifies the login and shows your mail in one feed. Hints for Gmail, Yandex, VK Mail and Outlook are built into the setup wizard.
+
+---
+
+## Building from source
+
+You need Rust 1.98+, Node.js 26+ and npm; for Android also JDK 21 and the Android SDK/NDK. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (in Russian) for details.
+
+```powershell
+cd apps\desktop
+npm install
+npm run tauri dev        # run the window with hot reload
+npm run tauri build      # Windows installer → src-tauri\target\release\bundle\nsis
+```
+
+Engine tests: `cargo test --workspace` in the repository root.
+
+---
+
+## Feedback
+
+WBS Mail is an early public release. If something goes wrong, please tell us — we read everything.
+
+- **Bugs and ideas:** [GitHub Issues](https://github.com/woparh/wbs-mail/issues)
+- **Telegram:** [@woparh_official](https://t.me/woparh_official)
+- **Discord:** [discord.gg/woparh](https://discord.gg/woparh)
+- **VK:** [vk.com/woparh_official](https://vk.com/woparh_official)
+- **YouTube:** [@woparh](https://www.youtube.com/@woparh)
+
+Please never attach passwords, sign-in codes or private letters to a public report.
+
+---
+
+## License
+
+The source code is available under the [MIT License](LICENSE). The **WBS Mail** name, the postmark logo, icons and the **ANS-Regular** font are WopBlockStudio brand assets and are not covered by the MIT License — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+© 2026 WopBlockStudio (WBS) · https://wopblockstudio.ru
