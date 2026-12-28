@@ -9,7 +9,7 @@ import {
 } from "react";
 import { api, errorText } from "../api";
 import { Icon } from "../icons";
-import { isAndroid, secretStoreLabel } from "../platform";
+import { isAndroid, openExternalUrl, secretStoreLabel } from "../platform";
 import type {
   AuthKind,
   ConnectionSecurity,
@@ -32,7 +32,75 @@ type Step = "provider" | "auth" | "waiting" | "success";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OAUTH_REDIRECT = "http://127.0.0.1:53682/callback";
-const GMAIL_APP_PASSWORDS_URL = "https://myaccount.google.com/apppasswords";
+const APP_PASSWORD_16_LETTERS_RE = /^[A-Za-z]{16}$/;
+
+interface ProviderGuide {
+  /** Placeholder for the app-password (or custom server password) field. */
+  placeholder: string;
+  /** Official page where the provider creates an app password, opened in the system browser. */
+  appPasswordUrl?: string;
+  appPasswordButton?: string;
+  appPasswordHint?: string;
+  /** Non-blocking warning when the cleaned password does not look like the provider's format. */
+  passwordWarning?: (normalized: string) => string | null;
+  /** Plain explanation for browser-only services that have no OAuth client configured. */
+  browserOnlyUnavailable?: string;
+}
+
+const PROVIDER_GUIDES: Record<ProviderKind, ProviderGuide> = {
+  gmail: {
+    placeholder: "16 букв пароля приложения (пробелы не важны)",
+    appPasswordUrl: "https://myaccount.google.com/apppasswords",
+    appPasswordButton: "Открыть пароли приложений Google",
+    appPasswordHint: "Откроется страница Google, где создаётся пароль из 16 букв.",
+    passwordWarning: (value) =>
+      APP_PASSWORD_16_LETTERS_RE.test(value)
+        ? null
+        : "Похоже, это не пароль приложения Gmail: он состоит ровно из 16 букв, которые Google показывает группами по четыре.",
+  },
+  yandex: {
+    placeholder: "Пароль приложения из Яндекс ID",
+    appPasswordUrl: "https://id.yandex.ru/security/app-passwords",
+    appPasswordButton: "Открыть пароли приложений Яндекса",
+    appPasswordHint: "Откроется Яндекс ID: создайте пароль для почтового клиента.",
+  },
+  vk_mail: {
+    placeholder: "Пароль для внешнего приложения",
+    appPasswordUrl: "https://account.mail.ru/user/2-step-auth/passwords/",
+    appPasswordButton: "Открыть пароли для внешних приложений",
+    appPasswordHint:
+      "Откроется Mail.ru. Нужен привязанный телефон и доступ «Полный доступ к Почте (IMAP, SMTP)».",
+  },
+  outlook: {
+    placeholder: "Пароль приложения",
+    browserOnlyUnavailable:
+      "Outlook и Microsoft 365 принимают только вход через браузер. В этой версии WBS Mail он ещё не настроен, поэтому Outlook пока нельзя подключить здесь. Выберите другой сервис или «Другую почту».",
+  },
+  icloud: {
+    placeholder: "Пароль приложения Apple (можно с дефисами)",
+    appPasswordUrl: "https://account.apple.com/",
+    appPasswordButton: "Открыть Apple Account",
+    appPasswordHint:
+      "Войдите → «Вход и безопасность» → «Пароли приложений» → создайте пароль.",
+    passwordWarning: (value) =>
+      APP_PASSWORD_16_LETTERS_RE.test(value.replace(/-/g, ""))
+        ? null
+        : "Похоже, это не пароль приложения Apple: он состоит из 16 букв, обычно с дефисами через каждые четыре (xxxx-xxxx-xxxx-xxxx).",
+  },
+  yahoo: {
+    placeholder: "16 букв пароля приложения",
+    appPasswordUrl: "https://login.yahoo.com/account/security",
+    appPasswordButton: "Открыть безопасность Yahoo",
+    appPasswordHint: "Войдите → «Внешние подключения» → «Создать пароль приложения».",
+    passwordWarning: (value) =>
+      APP_PASSWORD_16_LETTERS_RE.test(value)
+        ? null
+        : "Похоже, это не пароль приложения Yahoo: обычно он состоит из 16 букв. Проверьте, что вставлен пароль приложения, а не обычный пароль.",
+  },
+  custom: {
+    placeholder: "Пароль или пароль приложения",
+  },
+};
 
 const PROVIDER_MARKS: Record<ProviderKind, string> = {
   gmail: "G",
@@ -108,12 +176,20 @@ export function ConnectWizard({
     () => presets?.find((item) => item.kind === provider) ?? null,
     [presets, provider],
   );
+  const guide = PROVIDER_GUIDES[provider];
+  // Only offer sign-in modes that actually work here: browser OAuth is unavailable on
+  // Android and for services without configured OAuth client credentials.
+  const availableAuthModes = useMemo(() => {
+    if (!preset) return [];
+    return preset.auth_modes.filter(
+      (mode) => mode === "app_password" || (!isAndroid && preset.oauth_ready),
+    );
+  }, [preset]);
   const normalizedPassword = normalizeAppPassword(password, provider);
-  const gmailPasswordWarning =
-    provider === "gmail" &&
-    authMode === "app_password" &&
-    normalizedPassword.length > 0 &&
-    !/^[A-Za-z]{16}$/.test(normalizedPassword);
+  const passwordWarning =
+    authMode === "app_password" && normalizedPassword.length > 0
+      ? (guide.passwordWarning?.(normalizedPassword) ?? null)
+      : null;
 
   useEffect(() => {
     if (!supported) return;
@@ -142,10 +218,10 @@ export function ConnectWizard({
   // Keep the auth mode valid when the provider changes.
   useEffect(() => {
     if (!preset) return;
-    if (!preset.auth_modes.includes(authMode)) {
-      setAuthMode(preferredAuthMode(preset));
+    if (!availableAuthModes.includes(authMode)) {
+      setAuthMode(availableAuthModes[0] ?? preferredAuthMode(preset));
     }
-  }, [authMode, preset]);
+  }, [authMode, availableAuthModes, preset]);
 
   useEffect(() => {
     if (step !== "provider" || !presets) return;
@@ -166,6 +242,7 @@ export function ConnectWizard({
   const chooseProvider = useCallback(
     (kind: ProviderKind) => {
       if (busy) return;
+      if (kind !== provider) setPassword("");
       setProvider(kind);
       setError(null);
       const next = presets?.find((item) => item.kind === kind);
@@ -174,7 +251,7 @@ export function ConnectWizard({
       }
       emailRef.current?.focus();
     },
-    [authMode, busy, presets],
+    [authMode, busy, presets, provider],
   );
 
   const handleEmailChange = (value: string) => {
@@ -211,7 +288,7 @@ export function ConnectWizard({
     if (!preset || busy) return;
     if (!preset.oauth_ready) {
       setError(
-        `Вход через браузер для ${preset.label} не настроен: не задан ${preset.oauth_env ?? "WBSMAIL_*_CLIENT_ID"}.`,
+        guide.browserOnlyUnavailable ?? `Вход через браузер для ${preset.label} сейчас недоступен.`,
       );
       return;
     }
@@ -360,10 +437,10 @@ export function ConnectWizard({
     };
   }, [oauth, step]);
 
-  const openGmailAppPasswords = async () => {
+  const openProviderPage = async (url: string) => {
     setError(null);
     try {
-      await api.openExternalLink(GMAIL_APP_PASSWORDS_URL);
+      await openExternalUrl(url);
     } catch (openError) {
       setError(errorText(openError));
     }
@@ -449,7 +526,10 @@ export function ConnectWizard({
 
   const providerStyle = colorStyle(preset?.color ?? "#8b5cf6");
   const canSubmitAuth =
-    !busy && preset !== null && (authMode !== "oauth2" || preset.oauth_ready);
+    !busy &&
+    preset !== null &&
+    availableAuthModes.length > 0 &&
+    (authMode !== "oauth2" || preset.oauth_ready);
 
   return (
     <div
@@ -589,6 +669,12 @@ export function ConnectWizard({
                   Сервис определяется по домену адреса — его можно выбрать вручную. Пароль не
                   хранится в базе писем.
                 </p>
+                {availableAuthModes.length === 0 && guide.browserOnlyUnavailable && (
+                  <div className="connect-note warn" role="note">
+                    <Icon name="alert" size={15} />
+                    <p>{guide.browserOnlyUnavailable}</p>
+                  </div>
+                )}
                 {error && (
                   <div className="connect-error" role="alert">
                     <Icon name="alert" size={15} />
@@ -623,15 +709,9 @@ export function ConnectWizard({
                 </button>
               </div>
 
-              {(isAndroid
-                ? preset.auth_modes.filter((mode) => mode === "app_password")
-                : preset.auth_modes
-              ).length > 1 && (
+              {availableAuthModes.length > 1 && (
                 <div className="connect-modes" role="group" aria-label="Способ входа">
-                  {(isAndroid
-                    ? preset.auth_modes.filter((mode) => mode === "app_password")
-                    : preset.auth_modes
-                  ).map((mode) => (
+                  {availableAuthModes.map((mode) => (
                     <button
                       key={mode}
                       type="button"
@@ -669,32 +749,28 @@ export function ConnectWizard({
                           event.preventDefault();
                           setPassword(normalizeAppPassword(pasted, provider));
                         }}
-                        placeholder={
-                          provider === "custom"
-                            ? "Пароль"
-                            : provider === "gmail"
-                              ? "16 букв пароля приложения (пробелы не важны)"
-                              : "Пароль приложения из настроек сервиса"
-                        }
+                        placeholder={guide.placeholder}
                         autoComplete="off"
                         spellCheck={false}
                         disabled={busy}
                       />
                     </label>
 
-                    {provider === "gmail" && authMode === "app_password" && !isAndroid && (
+                    {guide.appPasswordUrl && (
                       <div className="connect-apppasswords">
                         <button
                           type="button"
                           className="btn ghost connect-change"
-                          onClick={() => void openGmailAppPasswords()}
+                          onClick={() => {
+                            if (guide.appPasswordUrl) void openProviderPage(guide.appPasswordUrl);
+                          }}
                           disabled={busy}
                         >
-                          Открыть пароли приложений Google
+                          {guide.appPasswordButton ?? "Открыть страницу пароля приложения"}
                         </button>
-                        <span className="connect-hint">
-                          Откроется страница Google, где создаётся пароль из 16 букв.
-                        </span>
+                        {guide.appPasswordHint && (
+                          <span className="connect-hint">{guide.appPasswordHint}</span>
+                        )}
                       </div>
                     )}
 
@@ -793,13 +869,10 @@ export function ConnectWizard({
                       <p>{preset.notes_ru}</p>
                     </div>
 
-                    {gmailPasswordWarning && (
+                    {passwordWarning && (
                       <div className="connect-note warn" role="note">
                         <Icon name="alert" size={15} />
-                        <p>
-                          Похоже, это не пароль приложения Gmail: он состоит ровно из 16 букв,
-                          которые Google показывает группами по четыре.
-                        </p>
+                        <p>{passwordWarning}</p>
                       </div>
                     )}
                   </>
@@ -807,46 +880,36 @@ export function ConnectWizard({
                   <div className="connect-note warn" role="note">
                     <Icon name="alert" size={15} />
                     <p>
-                      <strong>Вход через браузер на Android пока не поддерживается.</strong>{" "}
-                      {preset.auth_modes.includes("app_password")
-                        ? "Выберите «Пароль приложения» — вход по нему уже работает."
-                        : "Для этого сервиса это единственный способ входа, поэтому на Android он пока недоступен. Подключите ящик в Windows-версии или выберите другой сервис."}
+                      {!preset.oauth_ready && guide.browserOnlyUnavailable ? (
+                        guide.browserOnlyUnavailable
+                      ) : (
+                        <>
+                          <strong>Вход через браузер на Android пока не поддерживается.</strong>{" "}
+                          {preset.auth_modes.includes("app_password")
+                            ? "Выберите «Пароль приложения» — вход по нему уже работает."
+                            : "Для этого сервиса это единственный способ входа, поэтому на Android он пока недоступен. Подключите ящик в Windows-версии или выберите другой сервис."}
+                        </>
+                      )}
+                    </p>
+                  </div>
+                ) : !preset.oauth_ready ? (
+                  <div className="connect-note warn" role="note">
+                    <Icon name="alert" size={15} />
+                    <p>
+                      {guide.browserOnlyUnavailable ??
+                        `Вход через браузер для ${preset.label} сейчас недоступен.`}
                     </p>
                   </div>
                 ) : (
-                  <>
-                    <div className="connect-note">
-                      <Icon name="shield" size={15} />
-                      <p>
-                        Откроется системный браузер. Разрешите WBS Mail доступ к почте — после
-                        подтверждения мастер сам получит токены, сохранит их в системном хранилище
-                        и синхронизирует ящик. Адрес возврата: <code>{OAUTH_REDIRECT}</code>{" "}
-                        (локальный порт 53682).
-                      </p>
-                    </div>
-                    {!preset.oauth_ready ? (
-                      <div className="connect-note warn" role="note">
-                        <Icon name="alert" size={15} />
-                        <p>
-                          <strong>Вход через браузер не настроен.</strong> Не задан{" "}
-                          <code>{preset.oauth_env ?? "WBSMAIL_*_CLIENT_ID"}</code>. Зарегистрируйте
-                          OAuth-приложение у провайдера и задайте переменные окружения перед
-                          запуском WBS Mail.{" "}
-                          {preset.auth_modes.includes("app_password")
-                            ? "Пока можно войти по паролю приложения."
-                            : "Для этого сервиса это единственный способ входа, поэтому сейчас он недоступен."}
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="connect-note">
-                        <Icon name="info" size={15} />
-                        <p>
-                          OAuth-приложение настроено. В окне браузера войдите в {preset.label} и
-                          разрешите доступ к почте.
-                        </p>
-                      </div>
-                    )}
-                  </>
+                  <div className="connect-note">
+                    <Icon name="shield" size={15} />
+                    <p>
+                      Откроется системный браузер. Разрешите WBS Mail доступ к почте — после
+                      подтверждения мастер сам получит токены, сохранит их в системном хранилище
+                      и синхронизирует ящик. Адрес возврата: <code>{OAUTH_REDIRECT}</code>{" "}
+                      (локальный порт 53682).
+                    </p>
+                  </div>
                 )}
 
                 {error && (
@@ -928,13 +991,20 @@ export function ConnectWizard({
                 <button type="button" className="btn ghost" onClick={requestClose} disabled={busy}>
                   Отмена
                 </button>
-                <button type="submit" form="connect-provider-form" className="btn primary">
+                <button
+                  type="submit"
+                  form="connect-provider-form"
+                  className="btn primary"
+                  disabled={availableAuthModes.length === 0}
+                >
                   Далее
                 </button>
               </div>
             )}
             {step === "auth" && (
-              <div className="connect-foot">
+              <div
+                className={`connect-foot${availableAuthModes.length === 0 ? " end" : ""}`}
+              >
                 <button
                   type="button"
                   className="btn ghost"
@@ -946,29 +1016,31 @@ export function ConnectWizard({
                 >
                   Назад
                 </button>
-                <button
-                  type="submit"
-                  form="connect-auth-form"
-                  className="btn primary"
-                  disabled={!canSubmitAuth}
-                >
-                  {busy ? (
-                    <Icon name="spinner" size={16} className="spin" />
-                  ) : authMode === "oauth2" ? (
-                    <Icon name="shield" size={15} />
-                  ) : (
-                    <Icon name="check" size={16} strokeWidth={2.2} />
-                  )}
-                  <span>
-                    {busy
-                      ? authMode === "oauth2"
-                        ? "Открываем браузер…"
-                        : "Проверяем IMAP и синхронизируем…"
-                      : authMode === "oauth2"
-                        ? "Войти через браузер"
-                        : "Подключить и синхронизировать"}
-                  </span>
-                </button>
+                {availableAuthModes.length > 0 && (
+                  <button
+                    type="submit"
+                    form="connect-auth-form"
+                    className="btn primary"
+                    disabled={!canSubmitAuth}
+                  >
+                    {busy ? (
+                      <Icon name="spinner" size={16} className="spin" />
+                    ) : authMode === "oauth2" ? (
+                      <Icon name="shield" size={15} />
+                    ) : (
+                      <Icon name="check" size={16} strokeWidth={2.2} />
+                    )}
+                    <span>
+                      {busy
+                        ? authMode === "oauth2"
+                          ? "Открываем браузер…"
+                          : "Проверяем IMAP и синхронизируем…"
+                        : authMode === "oauth2"
+                          ? "Войти через браузер"
+                          : "Подключить и синхронизировать"}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
             {step === "waiting" && (

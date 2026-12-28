@@ -53,7 +53,7 @@ interface AndroidBridge {
   consumePendingNotificationTap?(): string | null;
   /** Opens the system document picker (multiple files) for compose attachments. */
   pickFiles?(): void;
-  /** Opens an allow-listed https page (GitHub / WBS) in the system browser. */
+  /** Opens an allow-listed https page (GitHub / WBS / official app-password pages). */
   openUrl?(url: string): void;
 }
 

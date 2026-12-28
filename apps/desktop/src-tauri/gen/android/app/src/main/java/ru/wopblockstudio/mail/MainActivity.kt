@@ -454,14 +454,29 @@ class MainActivity : TauriActivity() {
       }
     }
 
-    /** Opens an allow-listed project page (GitHub / WBS) in the system browser. */
+    /** Opens an allow-listed page (GitHub / WBS / official app-password pages) in the system browser. */
     @JavascriptInterface
     fun openUrl(url: String) {
       val trimmed = url.trim()
-      val allowed = trimmed == "https://github.com/woparh/wbs-mail" ||
-        trimmed.startsWith("https://github.com/woparh/wbs-mail/") ||
-        trimmed == "https://wopblockstudio.ru" ||
-        trimmed.startsWith("https://wopblockstudio.ru/")
+      val exactPages = listOf(
+        "https://myaccount.google.com/apppasswords",
+        "https://id.yandex.ru/security/app-passwords",
+        "https://account.mail.ru/user/2-step-auth/passwords/",
+        "https://account.apple.com/",
+        "https://login.yahoo.com/account/security",
+      )
+      val projectPages = listOf(
+        "https://github.com/woparh/wbs-mail",
+        "https://wopblockstudio.ru",
+      )
+      val allowed = exactPages.any {
+        trimmed == it || trimmed.startsWith("$it?") || trimmed.startsWith("$it#")
+      } || projectPages.any {
+        trimmed == it ||
+          trimmed.startsWith("$it/") ||
+          trimmed.startsWith("$it?") ||
+          trimmed.startsWith("$it#")
+      }
       if (!allowed) return
       runOnUiThread {
         try {

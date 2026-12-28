@@ -350,7 +350,7 @@ static PRESETS: LazyLock<Vec<ProviderPreset>> = LazyLock::new(|| {
             auth_modes: vec![AuthKind::AppPassword, AuthKind::OAuth2],
             imap_login_full_email: true,
             smtp_login_full_email: true,
-            notes_ru: "В Яндекс Почте включите доступ по IMAP («Почтовые программы» → «С сервера imap.yandex.ru по протоколу IMAP» и «Пароли приложений и OAuth-токены»), затем создайте пароль приложения или войдите через OAuth.".to_string(),
+            notes_ru: "Яндекс не принимает обычный пароль — нужен пароль приложения. В Яндекс Почте включите доступ по IMAP и пароли приложений: Настройки → Почтовые программы. Новый пароль Яндекса начинает работать через 2–3 часа.".to_string(),
             oauth_provider: Some(OAuthProviderKind::Yandex),
         },
         ProviderPreset {
@@ -362,7 +362,7 @@ static PRESETS: LazyLock<Vec<ProviderPreset>> = LazyLock::new(|| {
             auth_modes: vec![AuthKind::AppPassword, AuthKind::OAuth2],
             imap_login_full_email: true,
             smtp_login_full_email: true,
-            notes_ru: "Для VK Mail / Mail.ru создайте пароль для внешнего приложения в настройках безопасности аккаунта (Настройки → Все настройки → Безопасность → Пароли для внешних приложений). OAuth Mail требует зарегистрированное приложение VK ID.".to_string(),
+            notes_ru: "Mail.ru и VK Mail не принимают обычный пароль — нужен пароль для внешнего приложения. Создайте его: Настройки → Все настройки → Безопасность → Пароли для внешних приложений, доступ — «Полный доступ к Почте (IMAP, SMTP)». К аккаунту должен быть привязан телефон.".to_string(),
             oauth_provider: Some(OAuthProviderKind::VkMail),
         },
         ProviderPreset {
@@ -374,7 +374,7 @@ static PRESETS: LazyLock<Vec<ProviderPreset>> = LazyLock::new(|| {
             auth_modes: vec![AuthKind::OAuth2],
             imap_login_full_email: true,
             smtp_login_full_email: true,
-            notes_ru: "Outlook.com и Microsoft 365 не принимают обычный пароль для IMAP/SMTP — нужен OAuth 2.0 (зарегистрированное приложение Microsoft Entra). В Outlook.com также включите IMAP в «Пересылка и IMAP».".to_string(),
+            notes_ru: "Outlook и Microsoft 365 принимают только вход через браузер. В этой версии WBS Mail он ещё не настроен, поэтому Outlook пока нельзя подключить здесь.".to_string(),
             oauth_provider: Some(OAuthProviderKind::Microsoft),
         },
         ProviderPreset {
@@ -386,7 +386,7 @@ static PRESETS: LazyLock<Vec<ProviderPreset>> = LazyLock::new(|| {
             auth_modes: vec![AuthKind::AppPassword],
             imap_login_full_email: false,
             smtp_login_full_email: true,
-            notes_ru: "Apple требует пароль приложения: создайте его в Apple ID → Вход и безопасность → Пароли приложений. Для IMAP логин — часть адреса до @, для SMTP — полный адрес.".to_string(),
+            notes_ru: "Apple требует пароль приложения из 16 букв: account.apple.com → «Вход и безопасность» → «Пароли приложений». Пароль можно вставить как есть, с дефисами.".to_string(),
             oauth_provider: None,
         },
         ProviderPreset {
@@ -398,7 +398,7 @@ static PRESETS: LazyLock<Vec<ProviderPreset>> = LazyLock::new(|| {
             auth_modes: vec![AuthKind::AppPassword],
             imap_login_full_email: true,
             smtp_login_full_email: true,
-            notes_ru: "Yahoo требует пароль приложения из настроек безопасности аккаунта.".to_string(),
+            notes_ru: "Yahoo требует пароль приложения из 16 букв: login.yahoo.com/account/security → «Внешние подключения» → «Создать пароль приложения».".to_string(),
             oauth_provider: None,
         },
         ProviderPreset {
@@ -410,7 +410,7 @@ static PRESETS: LazyLock<Vec<ProviderPreset>> = LazyLock::new(|| {
             auth_modes: vec![AuthKind::AppPassword],
             imap_login_full_email: true,
             smtp_login_full_email: true,
-            notes_ru: "Укажите серверы IMAP и SMTP вручную. Поддерживаются TLS с первого байта (993/465) и STARTTLS (143/587); незашифрованные соединения отклоняются.".to_string(),
+            notes_ru: "Укажите адреса серверов IMAP и SMTP вашей почты — их можно найти в справке почтового сервиса. Логин — полный адрес почты, пароль — обычный или пароль приложения; доступ по IMAP должен быть включён в настройках почты.".to_string(),
             oauth_provider: None,
         },
     ]
@@ -493,6 +493,36 @@ mod tests {
         );
         assert_eq!(ProviderKind::ICloud.as_str(), "icloud");
         assert_eq!(ProviderKind::parse("i_cloud"), ProviderKind::ICloud);
+    }
+
+    #[test]
+    fn preset_notes_explain_how_to_connect_every_service() {
+        let yandex = &preset_for(ProviderKind::Yandex).notes_ru;
+        assert!(yandex.contains("пароль приложения"), "{yandex}");
+        assert!(yandex.contains("IMAP"), "{yandex}");
+        assert!(yandex.contains("2–3 часа"), "{yandex}");
+
+        let vk = &preset_for(ProviderKind::VkMail).notes_ru;
+        assert!(vk.contains("внешнего приложения"), "{vk}");
+        assert!(vk.contains("телефон"), "{vk}");
+        assert!(vk.contains("IMAP, SMTP"), "{vk}");
+
+        let outlook = &preset_for(ProviderKind::Outlook).notes_ru;
+        assert!(outlook.contains("браузер"), "{outlook}");
+        assert!(!outlook.contains("Microsoft Entra"), "{outlook}");
+
+        let icloud = &preset_for(ProviderKind::ICloud).notes_ru;
+        assert!(icloud.contains("Пароли приложений"), "{icloud}");
+        assert!(icloud.contains("дефис"), "{icloud}");
+
+        let yahoo = &preset_for(ProviderKind::Yahoo).notes_ru;
+        assert!(yahoo.contains("16 букв"), "{yahoo}");
+        assert!(yahoo.contains("Внешние подключения"), "{yahoo}");
+
+        let custom = &preset_for(ProviderKind::Custom).notes_ru;
+        assert!(custom.contains("IMAP"), "{custom}");
+        assert!(custom.contains("SMTP"), "{custom}");
+        assert!(custom.contains("полный адрес почты"), "{custom}");
     }
 
     #[test]

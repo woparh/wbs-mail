@@ -395,12 +395,19 @@ fn normalize_app_password(raw: &str, provider: ProviderKind) -> String {
         .collect()
 }
 
+fn outlook_connect_message() -> &'static str {
+    "Outlook и Microsoft 365 принимают только вход через браузер, а обычный пароль и пароль приложения отклоняют. В этой версии WBS Mail вход для Outlook ещё не настроен."
+}
+
 /// Turns protocol/network failures into concise Russian guidance without echoing secrets.
 fn friendly_connect_message(raw: &str, auth_kind: AuthKind, provider: ProviderKind) -> String {
     let lower = raw.to_ascii_lowercase();
     let gmail = provider == ProviderKind::Gmail;
     if lower.contains("oauth access token has expired") || lower.contains("refresh token") {
         return "Вход через браузер больше не действует. Удалите ящик в разделе «Почта» и войдите заново.".into();
+    }
+    if provider == ProviderKind::Outlook && lower.contains("basic authentication is disabled") {
+        return outlook_connect_message().into();
     }
     if gmail && (lower.contains("imap access is disabled") || lower.contains("enable imap")) {
         return "В Gmail отключён доступ по IMAP. Включите его: Gmail → Настройки → Пересылка и POP/IMAP → «Включить IMAP», затем попробуйте снова.".into();
@@ -423,17 +430,29 @@ fn friendly_connect_message(raw: &str, auth_kind: AuthKind, provider: ProviderKi
         || lower.contains("xoauth2")
         || lower.contains("login failed")
     {
-        return match auth_kind {
-            AuthKind::OAuth2 => {
+        return match (auth_kind, provider) {
+            (AuthKind::OAuth2, _) => {
                 "Сервер не принял вход через браузер. Проверьте адрес ящика и доступ по IMAP."
                     .into()
             }
-            AuthKind::AppPassword if gmail => {
+            (AuthKind::AppPassword, ProviderKind::Gmail) => {
                 "Gmail не принял логин или пароль. Проверьте, что введён пароль приложения из 16 букв (не обычный пароль), двухэтапная аутентификация включена, а доступ по IMAP разрешён в настройках Gmail.".into()
             }
-            AuthKind::AppPassword => {
-                "Сервер не принял логин или пароль приложения. Проверьте пароль и доступ по IMAP."
-                    .into()
+            (AuthKind::AppPassword, ProviderKind::Yandex) => {
+                "Яндекс не принял логин или пароль. Нужен пароль приложения (обычный не подходит), а в Яндекс Почте включите доступ по IMAP и пароли приложений: Настройки → Почтовые программы. Новый пароль Яндекса начинает работать через 2–3 часа — если создали его только что, подождите.".into()
+            }
+            (AuthKind::AppPassword, ProviderKind::VkMail) => {
+                "Mail.ru и VK Mail не принимают обычный пароль — нужен пароль для внешнего приложения. Создайте его: Настройки → Все настройки → Безопасность → Пароли для внешних приложений, доступ — «Полный доступ к Почте (IMAP, SMTP)». К аккаунту должен быть привязан телефон.".into()
+            }
+            (AuthKind::AppPassword, ProviderKind::Outlook) => outlook_connect_message().into(),
+            (AuthKind::AppPassword, ProviderKind::ICloud) => {
+                "Apple не принял логин или пароль. Нужен пароль приложения из 16 букв (не обычный пароль Apple ID): account.apple.com → «Вход и безопасность» → «Пароли приложений». Пароль можно вставить как есть, с дефисами.".into()
+            }
+            (AuthKind::AppPassword, ProviderKind::Yahoo) => {
+                "Yahoo не принял логин или пароль. Нужен пароль приложения из 16 букв: login.yahoo.com/account/security → «Внешние подключения» → «Создать пароль приложения». Обычный пароль для почтовых программ не подходит.".into()
+            }
+            (AuthKind::AppPassword, ProviderKind::Custom) => {
+                "Сервер не принял логин или пароль. Проверьте, что логин — полный адрес почты, пароль (или пароль приложения) верный, а доступ по IMAP включён в настройках почты.".into()
             }
         };
     }
@@ -576,15 +595,21 @@ async fn save_and_sync_account(
     }
 }
 
-/// Only the project's own GitHub pages, release downloads, the WBS website and Google's
-/// app-password page may be opened from the UI. Keeps a compromised web view from launching
-/// arbitrary URLs via the shell.
+/// Only the project's own GitHub pages, release downloads, the WBS website and the official
+/// app-password pages of the supported mail services may be opened from the UI. Keeps a
+/// compromised web view from launching arbitrary URLs via the shell.
 fn validate_external_url(url: &str) -> Result<(), String> {
     const ALLOWED: [&str; 2] = [
         "https://github.com/woparh/wbs-mail",
         "https://wopblockstudio.ru",
     ];
-    const ALLOWED_EXACT: [&str; 1] = ["https://myaccount.google.com/apppasswords"];
+    const ALLOWED_EXACT: [&str; 5] = [
+        "https://myaccount.google.com/apppasswords",
+        "https://id.yandex.ru/security/app-passwords",
+        "https://account.mail.ru/user/2-step-auth/passwords/",
+        "https://account.apple.com/",
+        "https://login.yahoo.com/account/security",
+    ];
     let trimmed = url.trim();
     let ok = ALLOWED_EXACT.iter().any(|base| {
         trimmed == *base
@@ -1915,6 +1940,101 @@ mod tests {
         assert!(other.contains("пароль приложения"), "{other}");
         assert!(!other.contains("16 букв"), "{other}");
         assert!(!other.contains("Gmail"), "{other}");
+    }
+
+    #[test]
+    fn auth_failures_explain_app_passwords_for_every_provider() {
+        let yandex = friendly_connect_message(
+            "protocol error: authentication failed: IMAP login failed: no response: [AUTHENTICATIONFAILED] LOGIN invalid credentials or IMAP is disabled sc=Bgi4J10Z08c0_2026-12-28-10-42_mail-imap-production-main-681",
+            AuthKind::AppPassword,
+            ProviderKind::Yandex,
+        );
+        assert!(yandex.contains("Яндекс"), "{yandex}");
+        assert!(yandex.contains("пароль приложения"), "{yandex}");
+        assert!(yandex.contains("IMAP"), "{yandex}");
+        assert!(yandex.contains("2–3 часа"), "{yandex}");
+        assert!(!yandex.contains("Gmail"), "{yandex}");
+
+        let vk = friendly_connect_message(
+            "protocol error: authentication failed: IMAP login failed: no response: [AUTHENTICATIONFAILED] NEOBHODIM parol prilozheniya https://help.mail.ru/mail/security/protection/external / Application password is REQUIRED",
+            AuthKind::AppPassword,
+            ProviderKind::VkMail,
+        );
+        assert!(vk.contains("внешнего приложения"), "{vk}");
+        assert!(vk.contains("телефон"), "{vk}");
+        assert!(vk.contains("Полный доступ к Почте (IMAP, SMTP)"), "{vk}");
+
+        let icloud = friendly_connect_message(
+            "protocol error: authentication failed: IMAP login failed: no response: [AUTHENTICATIONFAILED] Authentication Failed",
+            AuthKind::AppPassword,
+            ProviderKind::ICloud,
+        );
+        assert!(icloud.contains("Apple"), "{icloud}");
+        assert!(icloud.contains("16 букв"), "{icloud}");
+        assert!(icloud.contains("дефис"), "{icloud}");
+
+        let yahoo = friendly_connect_message(
+            "protocol error: authentication failed: IMAP login failed: no response: [AUTHENTICATIONFAILED] LOGIN Invalid credentials",
+            AuthKind::AppPassword,
+            ProviderKind::Yahoo,
+        );
+        assert!(yahoo.contains("Yahoo"), "{yahoo}");
+        assert!(yahoo.contains("16 букв"), "{yahoo}");
+        assert!(yahoo.contains("Внешние подключения"), "{yahoo}");
+
+        let outlook = friendly_connect_message(
+            "protocol error: authentication failed: IMAP login failed: no response: Basic authentication is disabled.",
+            AuthKind::AppPassword,
+            ProviderKind::Outlook,
+        );
+        assert!(outlook.contains("Outlook"), "{outlook}");
+        assert!(outlook.contains("браузер"), "{outlook}");
+        assert!(!outlook.contains("WBSMAIL"), "{outlook}");
+        let outlook_bare =
+            friendly_connect_message("Basic authentication is disabled.", AuthKind::AppPassword, ProviderKind::Outlook);
+        assert!(outlook_bare.contains("браузер"), "{outlook_bare}");
+
+        let custom = friendly_connect_message(
+            "protocol error: authentication failed: IMAP login failed: invalid credentials",
+            AuthKind::AppPassword,
+            ProviderKind::Custom,
+        );
+        assert!(custom.contains("полный адрес почты"), "{custom}");
+        assert!(!custom.contains("Gmail"), "{custom}");
+        assert!(!custom.contains("16 букв"), "{custom}");
+    }
+
+    #[test]
+    fn external_links_allow_official_app_password_pages_only() {
+        for url in [
+            "https://myaccount.google.com/apppasswords",
+            "https://myaccount.google.com/apppasswords?hl=ru",
+            "https://id.yandex.ru/security/app-passwords",
+            "https://id.yandex.ru/security/app-passwords?from=mail",
+            "https://account.mail.ru/user/2-step-auth/passwords/",
+            "https://account.apple.com/",
+            "https://login.yahoo.com/account/security",
+            "https://login.yahoo.com/account/security#external",
+        ] {
+            assert!(validate_external_url(url).is_ok(), "{url}");
+        }
+        for url in [
+            "http://id.yandex.ru/security/app-passwords",
+            "https://id.yandex.ru/security",
+            "https://id.yandex.ru/security/app-passwords/extra",
+            "https://id.yandex.ru.evil.com/security/app-passwords",
+            "https://id.yandex.ru@evil.com/security/app-passwords",
+            "https://account.mail.ru/user/2-step-auth/passwords/extra",
+            "https://account.mail.ru.evil.com/user/2-step-auth/passwords/",
+            "https://account.apple.com",
+            "https://account.apple.com.evil.com/",
+            "https://account.apple.com/evil",
+            "https://login.yahoo.com/account/security-other",
+            "https://login.yahoo.com/account",
+            "https://example.com/security/app-passwords",
+        ] {
+            assert!(validate_external_url(url).is_err(), "{url}");
+        }
     }
 
     #[test]
