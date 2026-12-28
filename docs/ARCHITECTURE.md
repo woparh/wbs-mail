@@ -1,4 +1,4 @@
-# Архитектура WBS Mail (0.1.3)
+# Архитектура WBS Mail (0.1.4)
 
 Краткая и актуальная карта проекта. История решений по версиям — в репозитории разработки; здесь только то, как всё устроено сейчас.
 
@@ -29,7 +29,7 @@
 `AppState` (`apps/desktop/src-tauri/src/lib.rs`) содержит `real_engine: Option<Arc<Engine>>` и `real_support_note`.
 
 - На Windows движок открывается при старте на `wbs-mail.sqlite3`. База может быть пустой: тогда bootstrap возвращает `accounts: []`, и интерфейс показывает экран знакомства с предложением подключить почту.
-- `active_engine()` возвращает движок или понятную платформенную заметку (для Android, где движок пока не создаётся).
+- `active_engine()` возвращает движок или понятную платформенную заметку.
 - Демо-движка и демо-базы больше нет. Устаревший файл `wbs-mail-demo.sqlite3` (и его `-wal`/`-shm`) удаляется при старте.
 - `Bootstrap { accounts, version, real_accounts_supported, real_accounts_note }` — стартовые данные интерфейса.
 
@@ -37,9 +37,9 @@
 
 ### Подключение ящика
 
-1. Мастер `ConnectWizard.tsx` показывает пресеты (Gmail, Яндекс Почта, VK Mail / Mail.ru, Outlook / Microsoft 365, iCloud, Yahoo, свой IMAP/SMTP).
-2. Пароль приложения проверяется входом IMAP до сохранения. Для встроенных сервисов (всё, кроме «Другой почты») он предварительно очищается от пробелов, переносов и невидимых символов; для своей почты остаётся `trim()`. Только после успешной проверки аккаунт пишется в SQLite, секрет — в Credential Manager, затем запускается первая синхронизация.
-3. OAuth 2.0 + PKCE открывает системный браузер, ждёт ответ на `127.0.0.1:53682` и сохраняет токены в Credential Manager. Кнопка доступна, когда для провайдера заданы переменные окружения.
+1. Мастер `ConnectWizard.tsx` показывает пресеты (Gmail, Яндекс Почта, VK Mail / Mail.ru, Outlook / Microsoft 365, iCloud, Yahoo, свой IMAP/SMTP). В `PROVIDER_GUIDES` для каждого сервиса заданы свой placeholder, короткая подсказка и кнопка официальной страницы пароля приложения (Google, Яндекс ID, Mail.ru, Apple Account, Yahoo); для Gmail, iCloud и Yahoo показывается неблокирующее предупреждение о формате пароля. При смене сервиса введённый пароль очищается.
+2. Пароль приложения проверяется входом IMAP до сохранения. Для встроенных сервисов (всё, кроме «Другой почты») он предварительно очищается от пробелов, переносов и невидимых символов (дефисы в пароле Apple сохраняются); для своей почты остаётся `trim()`. Только после успешной проверки аккаунт пишется в SQLite, секрет — в Credential Manager, затем запускается первая синхронизация. Ошибки входа `friendly_connect_message` переводит в понятные тексты по сервисам: Яндекс (пароль приложения, IMAP, пауза 2–3 часа), Mail.ru/VK (пароль внешнего приложения, телефон, полный доступ), iCloud, Yahoo, Outlook и «Другая почта».
+3. OAuth 2.0 + PKCE открывает системный браузер, ждёт ответ на `127.0.0.1:53682` и сохраняет токены в Credential Manager. Вкладка «Вход через браузер» показывается только когда для провайдера заданы переменные окружения и платформа не Android. Outlook без настроенного OAuth показывает понятное пояснение, что вход возможен только через браузер и пока не настроен, без технических имён переменных.
 4. Удаление ящика стирает его локальный кеш, очередь и секрет; письма на сервере не затрагиваются. После удаления последнего ящика снова открывается экран знакомства.
 
 ### Уведомления
@@ -49,7 +49,7 @@
 
 ### Внешние ссылки
 
-`validate_external_url` / `open_external_link` (Rust) и `ThemeBridge.openUrl` (Kotlin) разрешают только `https://github.com/woparh/wbs-mail` (с путями), `https://wopblockstudio.ru` и точный адрес страницы паролей приложений Google `https://myaccount.google.com/apppasswords` (с `?`/`#`). Ссылки из писем автоматически не открываются.
+`validate_external_url` / `open_external_link` (Rust) и `ThemeBridge.openUrl` (Kotlin) разрешают только `https://github.com/woparh/wbs-mail` (с путями), `https://wopblockstudio.ru` и точные официальные страницы паролей приложений (с `?`/`#`): `https://myaccount.google.com/apppasswords`, `https://id.yandex.ru/security/app-passwords`, `https://account.mail.ru/user/2-step-auth/passwords/`, `https://account.apple.com/`, `https://login.yahoo.com/account/security`. Мастер открывает их через `openExternalUrl` — на Windows командой Rust, на Android мостом `WBSAndroid.openUrl`. Похожие хосты и пути отклоняются. Ссылки из писем автоматически не открываются.
 
 ## Автообновление (Windows)
 
@@ -65,7 +65,7 @@
 - Оболочка Tauri Android + `MainActivity.kt`: системные панели, уведомления, выбор файлов, открытие разрешённых ссылок, аппаратная кнопка «Назад».
 - На Android работает тот же реальный движок, что и на Windows (`wbs-mail.sqlite3` в приватной папке приложения): подключение по паролю приложения, IMAP/SMTP, синхронизация, чтение, поиск и отправка.
 - Секреты хранит `AndroidSecretStore` (`apps/desktop/src-tauri/src/android_secrets.rs`) — реализация `SecretStore` поверх JNI-моста `SecretStoreBridge.kt` (`gen/android/app/src/main/java/ru/wopblockstudio/mail/`). Ключ AES-256-GCM создаётся в AndroidKeyStore и не экспортируется; в приватных SharedPreferences `wbs_mail_secrets` пишется только `Base64(IV):Base64(шифртекст)`. Класс моста загружается через `Context.getClassLoader()` и кэшируется глобальной ссылкой JNI, `ndk-context` даёт `JavaVM` и `Context` на рабочих потоках Tauri.
-- Вход через браузер (OAuth) на Android пока не поддерживается: `list_provider_presets` принудительно отдаёт `oauth_ready = false`, мастер подключения скрывает переключатель OAuth и показывает пояснение (для Outlook — что на Android он недоступен, нужен Windows или другой сервис).
+- Вход через браузер (OAuth) на Android пока не поддерживается: `list_provider_presets` принудительно отдаёт `oauth_ready = false`, мастер скрывает вкладку OAuth; Outlook без OAuth показывает понятное пояснение. Кнопки официальных страниц паролей приложений работают и на Android через `WBSAndroid.openUrl` с тем же точным белым списком.
 - На Android почта обновляется сама: при запуске, при возвращении в приложение и раз в минуту, пока оно открыто (на Windows — раз в 3 минуты); в нижней панели `Rail` есть кнопка синхронизации.
 - Секреты не попадают в SQLite и журналы; при удалении ящика `Engine::remove_account` стирает запись из хранилища через тот же мост.
 - Интерфейс на Android — непрозрачный фон-аврора; эффекты жидкого стекла включаются только для `html[data-platform="windows"]`.
@@ -91,7 +91,7 @@ npm run tauri build      # NSIS-основа → target\release\bundle\nsis
 
 # фирменный мастер установки WPF вокруг NSIS и подпись внешнего exe
 $env:TAURI_SIGNING_PRIVATE_KEY = '<путь к ключу или base64>'
-node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.3-x64-setup.exe
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.4-x64-setup.exe
 
 # Android (JDK 21, Android SDK/NDK); выравнивание под 16-килобайтные страницы памяти
 $env:RUSTFLAGS = '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384'
@@ -100,7 +100,7 @@ npm run tauri android build -- --debug --apk --target aarch64               # о
 npm run tauri android build -- --debug --apk --target x86_64                # только эмулятор
 ```
 
-Текущая версия — **0.1.3** (простое подключение Gmail: кнопка паролей приложений, очистка пробелов при вставке, понятные ошибки). Предыдущий публичный релиз `v0.1.2` содержал установщик Windows, `.sig`, `latest.json`, универсальный APK (arm64 + armv7 + x86_64), отдельные arm64 и x86_64 APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties`.
+Текущая версия — **0.1.4** (понятное подключение всех почт: кнопки официальных страниц паролей приложений, подсказки и ошибки по сервисам, Outlook без тупика, ссылки и на Android). Предыдущий публичный релиз `v0.1.3` содержал установщик Windows, `.sig`, `latest.json`, универсальный APK (arm64 + armv7 + x86_64), отдельные arm64 и x86_64 APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties`.
 
 Публикуемые debug-APK — это собранный Tauri APK, из которого убраны отладочные символы нативных библиотек: каждая `lib/<abi>/libwbs_mail_desktop_lib.so` распаковывается, обрабатывается `llvm-strip --strip-debug` из NDK 27 (220 МБ → ~43 МБ на ABI), возвращается в APK без сжатия (`ZIP_STORED`), после чего APK заново выравнивается и подписывается:
 
