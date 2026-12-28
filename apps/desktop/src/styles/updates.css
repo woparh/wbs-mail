@@ -916,3 +916,351 @@ html[data-platform="android"] .upd-back {
 html[data-platform="android"] .workspace > .welcome {
   padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
 }
+
+/* ----- 9. First-launch acceptance gate (terms, privacy, MIT license) -----
+   Visual language mirrors the WBS Kit onboarding license step: the same deep-navy
+   aurora, 22px liquid-glass panel, gradient headline, emerald check points,
+   dark document well and the amethyst→cyan gradient primary button. */
+.accept-gate {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 16px 18px;
+  overflow: auto;
+}
+.accept-card {
+  width: min(840px, 100%);
+  height: min(760px, calc(100dvh - 96px));
+  max-height: 100%;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background:
+    linear-gradient(170deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.01) 55%),
+    rgba(10, 14, 32, 0.62);
+  box-shadow: var(--shadow), var(--inset-hi);
+  backdrop-filter: blur(20px) saturate(140%);
+  animation: pop-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+.accept-card::after {
+  display: none;
+}
+:root[data-theme="light"] .accept-card {
+  border-color: var(--stroke);
+  background: var(--panel-glow), var(--panel-grad), var(--glass-strong);
+  box-shadow: var(--shadow), var(--inset-hi), var(--inset-lo);
+  backdrop-filter: blur(26px) saturate(150%);
+}
+.accept-head {
+  flex: 0 0 auto;
+  padding: 26px 30px 0;
+}
+.accept-head-text h1 {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  background: linear-gradient(120deg, #fff 0%, #d8ccff 46%, #9be8ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+:root[data-theme="light"] .accept-head-text h1 {
+  background: linear-gradient(120deg, #141829 0%, #4c3a99 46%, #0e7490 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.accept-head-text p {
+  margin: 0 0 18px;
+  max-width: 64ch;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #b9c3e4;
+}
+:root[data-theme="light"] .accept-head-text p {
+  color: var(--text-2);
+}
+.accept-points {
+  flex: 0 0 auto;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0 30px 12px;
+}
+.accept-points li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #98a3c8;
+}
+:root[data-theme="light"] .accept-points li {
+  color: var(--text-2);
+}
+.accept-check {
+  flex: 0 0 auto;
+  display: inline-flex;
+  margin-top: 2px;
+  color: var(--ok);
+}
+:root[data-theme="light"] .accept-check {
+  color: #059669;
+}
+.accept-docs {
+  flex: 1 1 auto;
+  min-height: 120px;
+  margin: 0 30px;
+  padding: 14px 16px;
+  overflow-y: auto;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(4, 8, 20, 0.55);
+  box-shadow: none;
+  scrollbar-gutter: stable;
+  outline: none;
+}
+:root[data-theme="light"] .accept-docs {
+  border-color: var(--stroke);
+  background: var(--mail-bg);
+}
+.accept-docs:focus-visible {
+  border-color: rgb(var(--accent-rgb) / 0.55);
+  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.14);
+}
+.accept-doc + .accept-doc {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+:root[data-theme="light"] .accept-doc + .accept-doc {
+  border-top-color: var(--stroke);
+}
+.accept-doc h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.accept-doc-meta {
+  margin: 2px 0 8px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.accept-doc-intro {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.accept-doc-sec {
+  margin-top: 10px;
+}
+.accept-doc-sec h3 {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.accept-doc-sec p {
+  margin: 0 0 5px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.accept-doc-sec p:last-child {
+  margin-bottom: 0;
+}
+.accept-doc-sec ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.accept-doc-sec li {
+  display: flex;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.accept-doc-sec li svg {
+  flex: 0 0 auto;
+  margin-top: 4px;
+  color: var(--ok);
+}
+.accept-doc-foot {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  color: var(--text-3);
+  text-align: center;
+}
+:root[data-theme="light"] .accept-doc-foot {
+  border-top-color: var(--stroke);
+}
+.accept-foot {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 30px 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: linear-gradient(0deg, rgba(6, 9, 22, 0.55), rgba(6, 9, 22, 0));
+}
+:root[data-theme="light"] .accept-foot {
+  border-top-color: var(--stroke);
+  background: linear-gradient(0deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0));
+}
+.accept-agree {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.accept-agree.dim {
+  opacity: 0.55;
+  cursor: default;
+}
+.accept-agree input {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: rgb(var(--accent-rgb));
+  cursor: pointer;
+}
+.accept-agree input:disabled {
+  cursor: default;
+}
+.accept-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.accept-hint {
+  font-size: 11.5px;
+  color: #9aa6cc;
+}
+:root[data-theme="light"] .accept-hint {
+  color: var(--text-3);
+}
+.accept-btn {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 13px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.accept-btn.btn.primary {
+  text-shadow: 0 1px 2px rgba(6, 8, 26, 0.55);
+  box-shadow: 0 16px 34px -16px rgb(var(--accent-rgb) / 1), var(--inset-hi);
+}
+.accept-btn.btn.primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 20px 40px -16px rgb(var(--accent-rgb) / 1), var(--inset-hi);
+}
+.accept-btn:disabled {
+  opacity: 0.45;
+  filter: saturate(0.5);
+  cursor: default;
+  box-shadow: none;
+}
+.accept-note {
+  margin: 0;
+  text-align: center;
+  font-size: 11.5px;
+  color: #9aa6cc;
+}
+:root[data-theme="light"] .accept-note {
+  color: var(--text-3);
+}
+
+@media (max-width: 780px), (max-height: 520px) and (orientation: landscape) {
+  .accept-gate {
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 4px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .accept-card {
+    width: 100%;
+    height: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 100%;
+  }
+  .accept-head {
+    padding: 18px 16px 0;
+  }
+  .accept-head-text h1 {
+    font-size: 21px;
+  }
+  .accept-head-text p {
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+  .accept-points {
+    grid-template-columns: 1fr;
+    padding: 0 16px 10px;
+  }
+  .accept-docs {
+    margin: 0 16px;
+    padding: 12px;
+  }
+  .accept-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+    padding: 10px 16px 14px;
+  }
+  .accept-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 5px;
+  }
+  .accept-hint {
+    text-align: center;
+  }
+  .accept-btn {
+    width: 100%;
+    flex: 0 0 auto;
+  }
+  .accept-note {
+    display: none;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .accept-points {
+    display: none;
+  }
+}
+html[data-platform="android"] .accept-gate {
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}

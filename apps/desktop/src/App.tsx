@@ -48,8 +48,10 @@ import { ConnectWizard } from "./components/ConnectWizard";
 import { Settings, type SettingsTab } from "./components/Settings";
 import { WhatsNew } from "./components/WhatsNew";
 import { AfterUpdateDialog, UpdateDialog } from "./components/UpdateDialogs";
+import { Acceptance, LEGAL_ACCEPTED_KEY } from "./components/Acceptance";
 import { Icon, LogoMark } from "./icons";
 import { plural, providerLabel } from "./format";
+import { LEGAL_VERSION } from "./legal";
 
 const PAGE_SIZE = 40;
 const TOAST_MS = 4200;
@@ -151,6 +153,9 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance");
   const [connectOpen, setConnectOpen] = useState(false);
+  const [legalAccepted, setLegalAccepted] = useState(
+    () => readStored(LEGAL_ACCEPTED_KEY, "") === LEGAL_VERSION,
+  );
   const [whatsNewSeen, setWhatsNewSeen] = useState(() => readStored(WHATS_NEW_KEY, ""));
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [whatsNewUnseen, setWhatsNewUnseen] = useState(false);
@@ -886,6 +891,12 @@ export default function App() {
 
   /** Opens the What's New window from the rail and clears the unseen dot. The banner stays for
    *  this opening when the version had not been seen yet (captured before marking as seen). */
+  /** First-launch legal acceptance: remembered locally for the current revision of the documents. */
+  const acceptLegal = useCallback(() => {
+    writeStored(LEGAL_ACCEPTED_KEY, LEGAL_VERSION);
+    setLegalAccepted(true);
+  }, []);
+
   const openWhatsNew = useCallback((forceUnseen = false) => {
     const current = bootRef.current;
     const unseen = forceUnseen || (current ? whatsNewSeenRef.current !== current.version : false);
@@ -1285,6 +1296,21 @@ export default function App() {
             </p>
           )}
         </div>
+      </div>
+    );
+  }
+
+  // First launch after installation: accept the terms, privacy policy and license before the app opens.
+  if (!legalAccepted) {
+    return (
+      <div className="app">
+        <div className="aurora" aria-hidden="true">
+          <span className="orb orb-a" />
+          <span className="orb orb-b" />
+          <span className="orb orb-c" />
+        </div>
+        <TitleBar subtitle="единый ящик" />
+        <Acceptance onAccept={acceptLegal} />
       </div>
     );
   }

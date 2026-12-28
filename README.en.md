@@ -21,8 +21,12 @@ A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **0.1.1**
 
 | | |
 |-|-|
-| **First launch** — WBS Mail invites you to connect a mailbox | **What's new** — human-readable changes |
-| ![First launch](docs/screens/01-welcome.webp) | ![What's new](docs/screens/02-whats-new.webp) |
+| **First launch** — WBS Kit-style consent to the terms | **What's new** — human-readable changes |
+| ![First launch](docs/screens/08-acceptance.webp) | ![What's new](docs/screens/02-whats-new.webp) |
+| **Welcome screen** — after accepting the terms | **Setup wizard** — folder, shortcuts and license |
+| ![Welcome screen](docs/screens/01-welcome.webp) | ![Setup wizard](docs/screens/09-setup.webp) |
+| **Installation** — WBS Kit-style progress | **Done** — launch WBS Mail right away |
+| ![Installation](docs/screens/10-setup-progress.webp) | ![Done](docs/screens/11-setup-done.webp) |
 | **After an update** — highlights of the new version | **About** — version, updates and documents |
 | ![After an update](docs/screens/03-update.webp) | ![About](docs/screens/04-about.webp) |
 | **Privacy policy** — read right inside the app | **Connect mail** — Gmail, Yandex, VK Mail, Outlook or your own server |
@@ -42,6 +46,7 @@ A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **0.1.1**
 - **Looks:** dark and light themes, real Windows acrylic glass, seven accents (Amethyst by default, Coral, Ice, Pistachio, Amber, Fuchsia, Steel) and the WBS ANS-Regular typeface.
 - **Updates:** on Windows the app checks GitHub Releases, shows the changes, downloads a signed installer and updates in place while keeping mailboxes, mail and settings. After an update it shows a one-time welcome dialog with the highlights.
 - **Privacy:** no ads, analytics or telemetry. Mail travels only between your computer and your mail server over TLS/STARTTLS. Signed updates are verified before installation.
+- **Clear first-run consent:** on the first launch WBS Mail shows a WBS Kit-style panel once — four plain-language points on privacy and license, the full terms and an “Accept and continue” button.
 
 Full documents: [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md), [LICENSE](LICENSE), [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), [SECURITY.md](SECURITY.md). The in-app documents are in Russian, matching the interface.
 
@@ -53,12 +58,12 @@ Ready builds are on the [Releases](https://github.com/woparh/wbs-mail/releases/l
 
 | file | what it is |
 |---|---|
-| `WBS-Mail-0.1.1-x64-setup.exe` | Windows 10/11 x64 installer (Start menu and desktop shortcut, uninstall via Apps) |
+| `WBS-Mail-0.1.1-x64-setup.exe` | Windows 10/11 x64 WBS-style setup wizard — choice of install folder, desktop and Start menu shortcuts, license, progress (uninstall via Apps) |
 | `wbs-mail-0.1.1-x86_64-debug.apk` | Android x86_64 (emulator and x86_64 devices) |
 | `wbs-mail-0.1.1-arm64-v8a-debug.apk` | Android arm64 (most phones and tablets) |
 | `latest.json`, `*.sig` | Windows auto-update files downloaded by the app itself |
 
-On first launch choose a mail provider, enter your address and an app password — WBS Mail verifies the login and shows your mail in one feed. Hints for Gmail, Yandex, VK Mail and Outlook are built into the setup wizard.
+On first launch accept the terms (license, privacy policy and user agreement), then choose a mail provider, enter your address and an app password — WBS Mail verifies the login and shows your mail in one feed. Hints for Gmail, Yandex, VK Mail and Outlook are built into the setup wizard.
 
 ---
 
@@ -70,8 +75,11 @@ You need Rust 1.98+, Node.js 26+ and npm; for Android also JDK 21 and the Androi
 cd apps\desktop
 npm install
 npm run tauri dev        # run the window with hot reload
-npm run tauri build      # Windows installer → src-tauri\target\release\bundle\nsis
+npm run tauri build      # NSIS payload → src-tauri\target\release\bundle\nsis
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.1-x64-setup.exe
 ```
+
+The WBS Kit-style Windows setup wizard (WPF) wraps the NSIS payload: `apps/desktop/installer/build-installer.mjs` compiles the shell, appends the payload and, when `TAURI_SIGNING_PRIVATE_KEY` is set (key path or base64), signs the outer exe. The signature in `latest.json` must belong to this outer wizard.
 
 Engine tests: `cargo test --workspace` in the repository root.
 

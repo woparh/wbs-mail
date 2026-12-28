@@ -4,6 +4,9 @@
 
 export type LegalDocId = "privacy" | "terms" | "license" | "third-party";
 
+/** Revision of the bundled legal documents; bump it when the texts change so users accept again. */
+export const LEGAL_VERSION = "2026-12-28";
+
 export interface LegalSection {
   heading: string;
   paragraphs?: string[];
@@ -37,7 +40,7 @@ export const LEGAL_DOCS: Record<LegalDocId, LegalDoc> = {
       {
         heading: "2. Какие данные хранятся на устройстве",
         bullets: [
-          "Настройки интерфейса: тема, акцент, просмотренные версии, выбранная папка — в локальном хранилище приложения (localStorage WebView).",
+          "Настройки интерфейса: тема, акцент, просмотренные версии, выбранная папка и принятая версия условий — в локальном хранилище приложения (localStorage WebView).",
           "Настройки подключённых ящиков: адрес, отображаемое имя, серверы IMAP/SMTP, логин, тип входа и цвет — в локальной базе SQLite в папке данных приложения (на Windows: %APPDATA%\\ru.wopblockstudio.mail\\wbs-mail.sqlite3).",
           "Локальный кеш писем, папок, вложений, очереди действий и исходящих — в той же базе SQLite. Это копия части вашего почтового ящика, нужная для быстрого поиска и работы без сети.",
         ],

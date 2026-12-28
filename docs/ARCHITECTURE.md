@@ -13,6 +13,7 @@
 | `crates/mail-cli` | служебная командная строка для разработки |
 | `apps/desktop/src-tauri` | Tauri 2-оболочка: команды, системные уведомления, автообновление, интеграция Android |
 | `apps/desktop/src` | интерфейс: React 19 + TypeScript + Vite 8 |
+| `apps/desktop/installer` | фирменный мастер установки Windows: WPF-оболочка (ANS, палитра WBS), лицензия и сборка вокруг NSIS-payload |
 | `docs/screens` | скриншоты для README |
 
 ## Движок и данные
@@ -54,7 +55,7 @@
 
 - Плагин `tauri-plugin-updater` подключается только под `#[cfg(windows)]`; в `tauri.conf.json` включён `createUpdaterArtifacts`, прописан публичный ключ и endpoint `https://github.com/woparh/wbs-mail/releases/latest/download/latest.json`.
 - Команда `check_for_update` возвращает `{ available, version, notes, date }`; `install_update` запускает `download_and_install()` и шлёт событие `mail:update-progress` (`{ phase, downloaded, total }`).
-- В интерфейсе: тихая проверка при запуске (~2,6 с), ручная проверка в «Настройки → О программе» и в окне «Что нового», окно `UpdateDialog` с прогрессом, установка в пассивном режиме NSIS и перезапуск приложения.
+- В интерфейсе: тихая проверка при запуске (~2,6 с), ручная проверка в «Настройки → О программе» и в окне «Что нового», окно `UpdateDialog` с прогрессом, установка через фирменный мастер в тихом режиме (`/P` + `/UPDATE` → встроенный NSIS запускается с `/S`) и перезапуск приложения.
 - После запуска новой версии `App.tsx` сравнивает `wbs-mail-last-run-version` с версией из bootstrap и один раз показывает `AfterUpdateDialog`.
 - Приватный ключ подписи (`TAURI_SIGNING_PRIVATE_KEY`) хранится вне репозитория; в репозитории только публичный ключ.
 - Формат `latest.json`: `version`, `notes`, `pub_date`, `platforms["windows-x86_64"] = { signature, url }`. Установщик в релизе называется `WBS-Mail-<версия>-x64-setup.exe`, рядом лежит `.sig`.
@@ -82,7 +83,11 @@ cd apps\desktop
 npm install
 npm run build
 npm run tauri dev
-npm run tauri build      # NSIS + .sig при заданном TAURI_SIGNING_PRIVATE_KEY
+npm run tauri build      # NSIS-основа → target\release\bundle\nsis
+
+# фирменный мастер установки WPF вокруг NSIS и подпись внешнего exe
+$env:TAURI_SIGNING_PRIVATE_KEY = '<путь к ключу или base64>'
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.1-x64-setup.exe
 
 # Android (JDK 21, Android SDK/NDK)
 npm run tauri android build -- --debug --apk --target x86_64

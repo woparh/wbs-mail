@@ -12,8 +12,9 @@
 
 Файлы релиза:
 
-- `WBS-Mail-<версия>-x64-setup.exe` — установщик для Windows.
+- `WBS-Mail-<версия>-x64-setup.exe` — фирменный мастер установки Windows (WPF в стиле WBS) с встроенным NSIS-установщиком. Вручную показывает выбор папки, ярлыков и лицензии; при запуске с `/S`, `/P` или `/UPDATE` (автообновление) работает тихо и передаёт эти флаги встроенному установщику.
 - `latest.json` — манифест обновления: версия, список изменений, ссылка на установщик и его подпись. Программа читает его автоматически, вручную скачивать не нужно.
+- Подпись `WBS-Mail-<версия>-x64-setup.exe.sig` и поле `signature` в `latest.json` относятся к внешнему exe мастера целиком.
 
 ## Android
 
@@ -23,6 +24,8 @@
 
 1. Поднимите последнюю цифру версии: `0.1.2`, `0.1.3` и так далее — в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `apps/desktop/src-tauri/tauri.conf.json`.
 2. Допишите изменения в `apps/desktop/src/whatsNew.ts` (простым языком, сверху списка) и в `CHANGELOG.md`.
-3. Соберите Windows-установщик с приватным ключом подписи (он хранится вне репозитория): `TAURI_SIGNING_PRIVATE_KEY=<путь к ключу> npm run tauri build`.
-4. Загрузите установщик, файл `.sig` и `latest.json` в новый GitHub Release с тегом `v<версия>`.
-5. Приложите APK для Android и проверьте, что манифест `latest.json` открывается по адресу `https://github.com/woparh/wbs-mail/releases/latest/download/latest.json`.
+3. Соберите NSIS-основу: `cd apps\desktop; npm run tauri build -- --bundles nsis` (приватный ключ на этом шаге не обязателен).
+4. Соберите и подпишите фирменный мастер. Задайте `TAURI_SIGNING_PRIVATE_KEY` (путь к ключу вне репозитория или его base64) и из корня выполните `node apps\desktop\installer\build-installer.mjs --out artifacts\WBS-Mail-<версия>-x64-setup.exe`. Скрипт подпишет внешний exe и положит рядом `.sig`.
+5. Сформируйте `latest.json`: `version`, `notes`, `pub_date`, ссылка `releases/download/v<версия>/WBS-Mail-<версия>-x64-setup.exe` и содержимое `.sig` в `signature`.
+6. Загрузите установщик, `.sig`, `latest.json` и APK для Android в новый GitHub Release с тегом `v<версия>`.
+7. Проверьте, что манифест `latest.json` открывается по адресу `https://github.com/woparh/wbs-mail/releases/latest/download/latest.json` и что подпись в нём совпадает с `.sig`.
