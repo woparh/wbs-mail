@@ -14,7 +14,6 @@ import { ProviderLogo } from "./ProviderLogo";
 interface ReaderProps {
   detail: MessageDetail | null;
   loading: boolean;
-  dark: boolean;
   /** Provider and account address are shown only when real mailboxes are connected. */
   showAccounts: boolean;
   onBack: () => void;
@@ -29,7 +28,6 @@ interface ReaderProps {
 export function Reader({
   detail,
   loading,
-  dark,
   showAccounts,
   onBack,
   onReply,
@@ -189,7 +187,12 @@ export function Reader({
         <div className="mail-body">
           {detail.has_body ? (
             detail.body_html && detail.body_html.trim() ? (
-              <EmailFrame html={detail.body_html} dark={dark} onExternalLink={onExternalLink} />
+              <EmailFrame
+                key={detail.summary.id}
+                html={detail.body_html}
+                messageId={detail.summary.id}
+                onExternalLink={onExternalLink}
+              />
             ) : (
               <div className="mail-text">{detail.body_text}</div>
             )

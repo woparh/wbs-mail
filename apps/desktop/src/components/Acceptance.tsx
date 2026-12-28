@@ -34,8 +34,44 @@ export function Acceptance({ version, logo = DEFAULT_LOGO, onAccept }: Acceptanc
   const [step, setStep] = useState(0);
   const [agree, setAgree] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const docsRef = useRef<HTMLDivElement>(null);
   const legalText = useMemo(() => legalAcceptanceText(), []);
+
+  useEffect(() => {
+    if (isAndroid) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    try {
+      const win = getCurrentWindow();
+      win
+        .isMaximized()
+        .then((value) => {
+          if (!disposed) setMaximized(value);
+        })
+        .catch(() => {});
+      win
+        .onResized(() => {
+          win
+            .isMaximized()
+            .then((value) => {
+              if (!disposed) setMaximized(value);
+            })
+            .catch(() => {});
+        })
+        .then((fn) => {
+          if (disposed) fn();
+          else unlisten = fn;
+        })
+        .catch(() => {});
+    } catch {
+      /* plain browser preview */
+    }
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   // Short documents (or large windows) need no scrolling - allow accepting right away.
   useEffect(() => {
@@ -64,6 +100,17 @@ export function Acceptance({ version, logo = DEFAULT_LOGO, onAccept }: Acceptanc
     if (isAndroid) return;
     try {
       void getCurrentWindow().minimize().catch(() => {});
+    } catch {
+      /* preview */
+    }
+  };
+
+  const toggleMaximize = () => {
+    if (isAndroid) return;
+    try {
+      void getCurrentWindow()
+        .toggleMaximize()
+        .catch(() => {});
     } catch {
       /* preview */
     }
@@ -107,6 +154,14 @@ export function Acceptance({ version, logo = DEFAULT_LOGO, onAccept }: Acceptanc
               onClick={minimizeWindow}
             >
               <Icon name="minimize" size={15} />
+            </button>
+            <button
+              type="button"
+              title={maximized ? "Восстановить" : "Развернуть"}
+              aria-label={maximized ? "Восстановить окно" : "Развернуть окно"}
+              onClick={toggleMaximize}
+            >
+              <Icon name={maximized ? "restore" : "maximize"} size={14} />
             </button>
             <button
               type="button"

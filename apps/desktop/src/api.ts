@@ -5,8 +5,10 @@ import { invoke } from "@tauri-apps/api/core";
 import type { MailNotificationPayload } from "./platform";
 import type {
   AccountSync,
+  AppLogoPayload,
   AutostartState,
   Bootstrap,
+  InlineImage,
   ConnectOutcome,
   ConnectPasswordRequest,
   FlushOutboxReport,
@@ -31,6 +33,16 @@ export const api = {
   listInbox: (query: UnifiedQuery) => invoke<InboxPage>("list_inbox", { query }),
 
   openMessage: (id: number) => invoke<MessageDetail | null>("open_message", { id }),
+
+  /** Inline `cid:` pictures of a message as data URLs (stored image attachments only). */
+  loadInlineImages: (messageId: number) =>
+    invoke<InlineImage[]>("load_inline_images", { messageId }),
+
+  /** Downloads one remote picture through the native side (SSRF-checked) as a data URL. */
+  fetchRemoteImage: (url: string) => invoke<string>("fetch_remote_image", { url }),
+
+  /** Applies the selected logo to the native window icon and the Windows notification icon. */
+  setAppLogo: (payload: AppLogoPayload) => invoke<void>("set_app_logo", { payload }),
 
   setSeen: (id: number, mailboxId: string, seen: boolean) =>
     invoke<void>("set_seen", { id, mailboxId, seen }),
@@ -72,8 +84,12 @@ export const api = {
 
   setAutostart: (enabled: boolean) => invoke<AutostartState>("set_autostart", { enabled }),
 
-  /** Re-tints the native acrylic backdrop for the current light/dark theme. */
-  setGlassTint: (theme: string) => invoke<void>("set_glass_tint", { theme }),
+  /** Re-tints the native acrylic backdrop for the theme, or clears it while WBSGlass is on. */
+  setGlassTint: (theme: string, wbsglass: boolean) =>
+    invoke<void>("set_glass_tint", { theme, wbsglass }),
+
+  /** Whether the close button hides the window to the system tray (desktop only). */
+  setTrayBehavior: (enabled: boolean) => invoke<void>("set_tray_behavior", { enabled }),
 
   /** Opens the Windows system notification settings page. */
   openNotificationSettings: () => invoke<void>("open_notification_settings"),

@@ -735,7 +735,7 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   cursor: pointer;
   transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
 }
-:root[data-theme="light"] .hub-root .toggle {
+:root[data-theme="light"] .hub-root .toggle:not(.on) {
   background: rgba(20, 28, 60, 0.12);
   border-color: rgba(20, 28, 60, 0.16);
 }
@@ -2209,6 +2209,15 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   }
 }
 @media (max-width: 560px) {
+  /* Three window buttons (minimise / maximise / close) need the space: drop the subtitle so the
+     brand never wraps onto two lines on a narrow window. */
+  .hub-root .titlebar {
+    gap: 6px;
+    padding: 0 6px 0 12px;
+  }
+  .hub-root .titlebar .tb-sub {
+    display: none;
+  }
   .hub-root .gh-star {
     font-size: 12px;
   }

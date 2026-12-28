@@ -331,6 +331,34 @@ export interface UpdateProgress {
   total: number | null;
 }
 
+/** Inline image attachment data referenced from HTML as `cid:`. */
+export interface InlineImage {
+  content_id: string;
+  filename: string;
+  mime: string;
+  data_url: string;
+}
+
+/** Rasterized logo sent to the native side for the window and notification icons. */
+export interface AppLogoPayload {
+  rgbaBase64: string;
+  pngBase64: string;
+  width: number;
+  height: number;
+}
+
+/** WBSGlass glass-mode parameters, ported from WBS Kit (`ui.wbsglass`). */
+export interface WbsGlassPrefs {
+  on: boolean;
+  frost: number;
+  tint: number;
+  refract: number;
+  sat: number;
+  surface: number;
+  flat: boolean;
+  freeze: boolean;
+}
+
 /** Durable UI preferences stored in app data next to the mailbox database. */
 export interface UiPrefs {
   theme?: string | null;
@@ -339,6 +367,16 @@ export interface UiPrefs {
   legal_accepted?: string | null;
   whats_new_seen?: string | null;
   last_run_version?: string | null;
+  /** Falling snow on the hub background; enabled by default and absent in older profiles. */
+  snow?: boolean | null;
+  /** WBSGlass glass mode; disabled by default, like WBS Kit. */
+  wbsglass?: Partial<WbsGlassPrefs> | null;
+  /** Legacy HyperGlass key from the first build; migrated to `wbsglass` by Rust. */
+  hyperglass?: Partial<WbsGlassPrefs> | null;
+  /** Hide the window to the tray on close; enabled by default and absent in older profiles. */
+  minimize_to_tray?: boolean | null;
+  /** Show system notifications about new mail; enabled by default. */
+  notifications?: boolean | null;
 }
 
 /** Roles shown in the navigation rail. */

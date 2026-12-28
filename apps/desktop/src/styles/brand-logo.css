@@ -1,0 +1,111 @@
+/* ==========================================================================
+   Сборный анимированный логотип WBS Mail — хореография WBS Kit BrandLogo:
+   четыре штриха конверта слетаются → плитка-конверт защёлкивается → буквы WBS
+   проявляются → импульс «в одно целое» → блик → пауза → цикл 4.8 с.
+   ========================================================================== */
+.bl-logo { display: block; overflow: visible; flex: 0 0 auto; }
+.bl-logo .bl-assembly,
+.bl-logo .bl-tileg,
+.bl-logo .bl-letters,
+.bl-logo .bl-seg,
+.bl-logo .bl-sheen {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+}
+.bl-logo .bl-sheen { opacity: 0; }
+
+.bl-anim .bl-tileg { animation: blTileIn 4.8s cubic-bezier(0.22, 1, 0.36, 1) infinite both; }
+.bl-anim .bl-assembly { animation: blPulse 4.8s ease-in-out infinite both; }
+.bl-anim .bl-sheen { animation: blSweep 4.8s ease-in-out infinite both; }
+.bl-anim .bl-letters { animation: blLettersIn 4.8s cubic-bezier(0.22, 0.9, 0.3, 1) infinite both; }
+.bl-anim .bl-s1 { animation: blFly1 4.8s cubic-bezier(0.22, 0.9, 0.3, 1) infinite both; }
+.bl-anim .bl-s2 { animation: blFly2 4.8s cubic-bezier(0.22, 0.9, 0.3, 1) infinite both; }
+.bl-anim .bl-s3 { animation: blFly3 4.8s cubic-bezier(0.22, 0.9, 0.3, 1) infinite both; }
+.bl-anim .bl-s4 { animation: blFly4 4.8s cubic-bezier(0.22, 0.9, 0.3, 1) infinite both; }
+.bl-anim .bl-tileg,
+.bl-anim .bl-assembly,
+.bl-anim .bl-sheen,
+.bl-anim .bl-letters,
+.bl-anim .bl-s1,
+.bl-anim .bl-s2,
+.bl-anim .bl-s3,
+.bl-anim .bl-s4 {
+  animation-delay: var(--bl-delay, 0s);
+}
+
+@keyframes blFly1 {
+  0%   { opacity: 0; transform: translate(-44px, -30px) rotate(-42deg); }
+  4%   { opacity: 1; }
+  20%  { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  88%  { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  97%  { opacity: 0; transform: translate(4px, 8px) scale(0.8); }
+  100% { opacity: 0; transform: translate(4px, 8px) scale(0.8); }
+}
+@keyframes blFly2 {
+  0%, 3% { opacity: 0; transform: translate(-14px, 52px) rotate(24deg); }
+  7%   { opacity: 1; }
+  23%  { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  88%  { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  97%  { opacity: 0; transform: translate(2px, 10px) scale(0.8); }
+  100% { opacity: 0; transform: translate(2px, 10px) scale(0.8); }
+}
+@keyframes blFly3 {
+  0%, 6% { opacity: 0; transform: translate(16px, -52px) rotate(-22deg); }
+  10%  { opacity: 1; }
+  26%  { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  88%  { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  97%  { opacity: 0; transform: translate(-2px, 10px) scale(0.8); }
+  100% { opacity: 0; transform: translate(-2px, 10px) scale(0.8); }
+}
+@keyframes blFly4 {
+  0%, 9% { opacity: 0; transform: translate(44px, 30px) rotate(42deg); }
+  13%  { opacity: 1; }
+  29%  { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  88%  { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  97%  { opacity: 0; transform: translate(-4px, 8px) scale(0.8); }
+  100% { opacity: 0; transform: translate(-4px, 8px) scale(0.8); }
+}
+@keyframes blTileIn {
+  0%, 24% { opacity: 0; transform: scale(0.42) rotate(-16deg); }
+  38%  { opacity: 1; transform: scale(1.06) rotate(0deg); }
+  42%  { opacity: 1; transform: scale(1) rotate(0deg); }
+  87%  { opacity: 1; transform: scale(1) rotate(0deg); }
+  96%  { opacity: 0; transform: scale(0.82) rotate(0deg); }
+  100% { opacity: 0; transform: scale(0.82) rotate(0deg); }
+}
+@keyframes blLettersIn {
+  0%, 34% { opacity: 0; transform: scale(0.7); }
+  44%  { opacity: 1; transform: scale(1.06); }
+  48%, 88% { opacity: 1; transform: scale(1); }
+  96%, 100% { opacity: 0; transform: scale(0.9); }
+}
+@keyframes blPulse {
+  0%, 41% { transform: scale(1); }
+  47%  { transform: scale(1.07); }
+  54%  { transform: scale(1); }
+  100% { transform: scale(1); }
+}
+@keyframes blSweep {
+  0%, 44% { opacity: 0; transform: translateX(-74px); }
+  50%  { opacity: 0.85; }
+  66%  { opacity: 0; transform: translateX(112px); }
+  100% { opacity: 0; transform: translateX(112px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bl-anim .bl-seg,
+  .bl-anim .bl-tileg,
+  .bl-anim .bl-assembly,
+  .bl-anim .bl-sheen,
+  .bl-anim .bl-letters {
+    animation: none !important;
+  }
+  .bl-anim .bl-seg,
+  .bl-anim .bl-tileg,
+  .bl-anim .bl-assembly,
+  .bl-anim .bl-letters {
+    opacity: 1;
+    transform: none;
+  }
+  .bl-anim .bl-sheen { opacity: 0; }
+}

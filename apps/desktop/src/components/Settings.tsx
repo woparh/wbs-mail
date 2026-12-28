@@ -6,9 +6,10 @@ import { LOGO_VARIANTS, type LogoVariant } from "../logo";
 import { ACCENTS, type ThemeMode } from "../themes";
 import { LEGAL_DOCS, LEGAL_ORDER, type LegalDocId } from "../legal";
 import { LegalDialog } from "./LegalDialog";
+import { WbsGlassSettings } from "./WbsGlassSettings";
 import { HubToggle, PageHead, SetGroup } from "./HubChrome";
 import { ProviderLogo } from "./ProviderLogo";
-import type { AccountOverview } from "../types";
+import type { AccountOverview, WbsGlassPrefs } from "../types";
 import {
   isAndroid,
   openAndroidNotificationSettings,
@@ -27,9 +28,18 @@ interface SettingsProps {
   theme: ThemeMode;
   accent: string;
   logo: LogoVariant;
+  snow: boolean;
+  wbsglass: WbsGlassPrefs;
   onThemeChange: (theme: ThemeMode) => void;
   onAccentChange: (accent: string) => void;
   onLogoChange: (logo: LogoVariant) => void;
+  onSnowChange: (snow: boolean) => void;
+  onWbsGlassPreview: (wbsglass: WbsGlassPrefs) => void;
+  onWbsGlassCommit: (wbsglass: WbsGlassPrefs) => void;
+  notificationsOn: boolean;
+  onNotificationsChange: (enabled: boolean) => void;
+  minimizeToTray: boolean;
+  onMinimizeToTrayChange: (enabled: boolean) => void;
   notifPermission: NotificationPermissionState | "unsupported";
   onFixNotifications: () => void;
   onNotify: (kind: "ok" | "err" | "info", text: string) => void;
@@ -52,9 +62,12 @@ const CATS: Array<{ id: SettingsSection; label: string; icon: IconName; color: s
 
 const GROUP_HAY: Record<SettingsSection, string> = {
   accounts: "почта почтовые ящики подключить добавить удалить gmail яндекс vk mail outlook icloud yahoo imap пароль приложение",
-  appearance: "оформление тема тёмная светлая акцент палитра цвет логотип логотипчик конверт стекло",
-  notifications: "уведомления письма колокольчик windows android разрешение новые письма",
-  startup: "запуск автозапуск windows виндовс старт вход включение компьютера",
+  appearance:
+    "оформление тема тёмная светлая акцент палитра цвет логотип логотипчик конверт стекло wbsglass hyperglass снег снегопад матовость оттенок преломление насыщенность заливка прозрачность рабочий стол",
+  notifications:
+    "уведомления уведомление письма колокольчик windows android разрешение новые письма показывать включить выключить тумблер карточки",
+  startup:
+    "запуск автозапуск windows виндовс старт вход включение компьютера трей скрыть свернуть закрыть закрытие окна крестик поведение",
   documents: "документы лицензия политика конфиденциальность соглашение пользовательское mit сторонние компоненты",
 };
 
@@ -79,9 +92,18 @@ export function Settings({
   theme,
   accent,
   logo,
+  snow,
+  wbsglass,
   onThemeChange,
   onAccentChange,
   onLogoChange,
+  onSnowChange,
+  onWbsGlassPreview,
+  onWbsGlassCommit,
+  notificationsOn,
+  onNotificationsChange,
+  minimizeToTray,
+  onMinimizeToTrayChange,
   notifPermission,
   onFixNotifications,
   onNotify,
@@ -446,7 +468,7 @@ export function Settings({
               icon="palette"
               color="#c4b5fd"
               title="Оформление"
-              sub={`Тема, акцент и логотип${accent ? ` · палитра «${ACCENTS.find((item) => item.id === accent)?.label ?? accent}»` : ""}`}
+              sub={`Тема, акцент, логотип, снег и стекло${accent ? ` · палитра «${ACCENTS.find((item) => item.id === accent)?.label ?? accent}»` : ""}`}
               focus={!q && section === "appearance"}
               forceOpen={force("appearance")}
             >
@@ -550,12 +572,39 @@ export function Settings({
                 </div>
               </div>
 
+              <div className="set-row set-full">
+                <div className="txt">
+                  <b>Снег на фоне</b>
+                  <small>
+                    Мягкий падающий снег поверх фоновой авроры. Включён по умолчанию, отключается
+                    здесь же.
+                  </small>
+                </div>
+                <HubToggle
+                  on={snow}
+                  onChange={(next) => {
+                    onSnowChange(next);
+                    onNotify("ok", next ? "Снег включён" : "Снег выключен");
+                  }}
+                  label="Снег на фоне"
+                />
+              </div>
+
+              <WbsGlassSettings
+                value={wbsglass}
+                onPreview={onWbsGlassPreview}
+                onCommit={(next) => {
+                  onWbsGlassCommit(next);
+                  onNotify("ok", "Параметры WBSGlass сохранены");
+                }}
+              />
+
               <div className="settings-glass-note set-full">
                 <span className="settings-glass-dot" aria-hidden="true" />
                 <p>
                   {isAndroid
                     ? "На Android интерфейс использует выбранный акцент, логотип и полупрозрачные панели."
-                    : "Жидкое стекло: окно прозрачное, а размытие фона делает сама Windows. Светлая и тёмная темы меняют оттенок стекла. Акцент, тема и логотип сохраняются между запусками."}
+                    : "Жидкое стекло: окно прозрачное, а размытие фона делает сама Windows. Когда WBSGlass включён, нативный Acrylic снимается и за панелями виден рабочий стол. Светлая и тёмная темы меняют оттенок стекла. Акцент, тема и логотип сохраняются между запусками."}
                 </p>
               </div>
             </SetGroup>
@@ -569,6 +618,28 @@ export function Settings({
               focus={!q && section === "notifications"}
               forceOpen={force("notifications")}
             >
+              <div className="set-row">
+                <div className="txt">
+                  <b>Показывать уведомления о новых письмах</b>
+                  <small>
+                    Когда выключено, WBS Mail не показывает системные карточки о новых письмах.
+                    Разрешение Windows и Android при этом не меняется.
+                  </small>
+                </div>
+                <HubToggle
+                  on={notificationsOn}
+                  onChange={(next) => {
+                    onNotificationsChange(next);
+                    onNotify(
+                      "ok",
+                      next
+                        ? "Уведомления о новых письмах включены"
+                        : "Уведомления о новых письмах выключены",
+                    );
+                  }}
+                  label="Показывать уведомления о новых письмах"
+                />
+              </div>
               <div className="set-row">
                 <div className="txt">
                   <b>{permissionLabel(notifPermission)}</b>
@@ -607,7 +678,7 @@ export function Settings({
               icon="rocket"
               color="#f9a8d4"
               title="Запуск"
-              sub="Автозапуск вместе с Windows"
+              sub="Автозапуск с Windows, трей и закрытие окна"
               focus={!q && section === "startup"}
               forceOpen={force("startup")}
             >
@@ -633,7 +704,7 @@ export function Settings({
                       <b>Запускать WBS Mail при входе в Windows</b>
                       <small>
                         {autostart.supported
-                          ? "Добавляет WBS Mail в автозагрузку текущего пользователя. Права администратора не нужны, отключается здесь же."
+                          ? "Добавляет WBS Mail в автозагрузку текущего пользователя. При входе в Windows программа запускается без окна — ждёт в трее. Права администратора не нужны, отключается здесь же."
                           : "Автозапуск поддерживается только в Windows."}
                       </small>
                     </div>
@@ -660,6 +731,37 @@ export function Settings({
                     Запись хранится только в вашем профиле: раздел реестра{" "}
                     <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</code>, значение «WBS
                     Mail».
+                  </div>
+                </>
+              )}
+              {!isAndroid && (
+                <>
+                  <div className="set-row">
+                    <div className="txt">
+                      <b>Скрывать в трей при закрытии</b>
+                      <small>
+                        Крестик окна не завершает WBS Mail: программа остаётся в системном трее и
+                        продолжает следить за почтой. Полностью закрыть — «Выйти» в меню иконки в
+                        трее или снятие задачи в Диспетчере задач.
+                      </small>
+                    </div>
+                    <HubToggle
+                      on={minimizeToTray}
+                      onChange={(next) => {
+                        onMinimizeToTrayChange(next);
+                        onNotify(
+                          "ok",
+                          next
+                            ? "Закрытие окна будет скрывать WBS Mail в трей"
+                            : "Закрытие окна будет закрывать WBS Mail",
+                        );
+                      }}
+                      label="Скрывать в трей при закрытии"
+                    />
+                  </div>
+                  <div className="hint set-full">
+                    В трее: левый клик по иконке открывает окно, правый — меню «Открыть WBS Mail» и
+                    «Выйти». Иконка трея повторяет выбранный логотип.
                   </div>
                 </>
               )}

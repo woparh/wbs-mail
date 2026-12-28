@@ -4618,18 +4618,20 @@ dependencies = [
 
 [[package]]
 name = "wbs-mail-desktop"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.22.1",
  "chrono",
  "jni 0.21.1",
  "ndk-context",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-updater",
  "tauri-winrt-notification",
+ "tokio",
  "wbs-mail-domain",
  "wbs-mail-protocol",
  "wbs-mail-store",
@@ -4640,7 +4642,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-mail-domain"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "chrono",
  "serde",
@@ -4649,7 +4651,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-mail-protocol"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "async-imap",
  "async-trait",
@@ -4678,7 +4680,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-mail-store"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -4691,7 +4693,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-mail-sync"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "async-trait",
  "chrono",

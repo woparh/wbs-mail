@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use thiserror::Error;
 
 pub use actions::{FlagChange, OutboxItem, PendingOp};
-pub use messages::{PlacementState, UpsertOutcome};
+pub use messages::{InlineAttachment, PlacementState, UpsertOutcome};
 
 const SCHEMA_VERSION: i64 = 1;
 

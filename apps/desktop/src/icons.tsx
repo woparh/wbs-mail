@@ -417,12 +417,28 @@ const LOGO_PALETTES: Record<LogoVariant, LogoPalette> = {
 // Clean, symmetric mark: a rounded mail tile with a centered envelope and bold «WBS» letters.
 // Everything is laid out around (32, 32) so the mark sits straight in every container.
 
+// Four envelope strokes that fly in and assemble like WBS Kit's BrandLogo: the flap halves
+// (bl-s1/bl-s2) and the lower creases (bl-s3/bl-s4), followed by the tile snap, the WBS letters,
+// a pulse and a sheen sweep (4.8 s loop, static when `animated={false}` or reduced motion).
+const LOGO_SEGS = [
+  { x1: 5.6, y1: 18.4, x2: 32, y2: 34.6, width: 1.6, opacity: 0.46 },
+  { x1: 58.4, y1: 18.4, x2: 32, y2: 34.6, width: 1.6, opacity: 0.46 },
+  { x1: 6.2, y1: 46.5, x2: 21.8, y2: 35.6, width: 1.2, opacity: 0.2 },
+  { x1: 57.8, y1: 46.5, x2: 42.2, y2: 35.6, width: 1.2, opacity: 0.2 },
+] as const;
+
 export function LogoMark({
   size = 38,
   variant = "coral",
+  animated = true,
+  delay = 0,
 }: {
   size?: number;
   variant?: LogoVariant;
+  /** Assembly choreography from WBS Kit; off renders the same mark in its assembled state. */
+  animated?: boolean;
+  /** Loop offset in seconds (ignored when `animated` is false). */
+  delay?: number;
 }) {
   // SVG paint servers are referenced by id. Several LogoMark instances can be mounted at once
   // and hidden leaves can make duplicate ids resolve to the wrong element. Unique per-instance
@@ -439,7 +455,13 @@ export function LogoMark({
       style={{ width: size, height: size }}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 64 64" width={size} height={size}>
+      <svg
+        className={`bl-logo${animated ? " bl-anim" : ""}`}
+        viewBox="0 0 64 64"
+        width={size}
+        height={size}
+        style={delay ? ({ "--bl-delay": `${delay}s` } as CSSProperties) : undefined}
+      >
         <defs>
           <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor={palette.tile[0]} />
@@ -450,83 +472,104 @@ export function LogoMark({
             <rect x="2" y="11" width="60" height="42" rx="11" />
           </clipPath>
         </defs>
-        <g clipPath={`url(#${clipId})`}>
-          <rect x="2" y="11" width="60" height="42" fill={`url(#${bgId})`} />
-          <ellipse cx="18" cy="13" rx="28" ry="12" fill="#ffffff" opacity={palette.highlightOpacity} />
-          <ellipse cx="53" cy="51" rx="23" ry="11" fill={palette.glow} opacity={palette.glowOpacity} />
-          {logo === "space" && (
-            <>
-              <ellipse cx="47" cy="21" rx="15" ry="8" fill="#8b5cf6" opacity="0.34" />
-              <ellipse cx="17" cy="46" rx="13" ry="6" fill="#22d3ee" opacity="0.24" />
-              <circle cx="13.5" cy="19" r="0.85" fill="#ffffff" opacity="0.9" />
-              <circle cx="22" cy="15.5" r="0.5" fill="#ffffff" opacity="0.72" />
-              <circle cx="49" cy="16" r="0.75" fill="#ffffff" opacity="0.88" />
-              <circle cx="55" cy="25" r="0.55" fill="#ffffff" opacity="0.68" />
-              <circle cx="9.5" cy="31" r="0.5" fill="#ffffff" opacity="0.6" />
-              <circle cx="53" cy="45" r="0.65" fill="#ffffff" opacity="0.78" />
-              <circle cx="20" cy="49" r="0.5" fill="#ffffff" opacity="0.62" />
-              <circle cx="42" cy="50" r="0.45" fill="#ffffff" opacity="0.55" />
-            </>
-          )}
+        <g className="bl-assembly">
+          <g className="bl-tileg">
+            <g clipPath={`url(#${clipId})`}>
+              <rect x="2" y="11" width="60" height="42" fill={`url(#${bgId})`} />
+              <ellipse cx="18" cy="13" rx="28" ry="12" fill="#ffffff" opacity={palette.highlightOpacity} />
+              <ellipse cx="53" cy="51" rx="23" ry="11" fill={palette.glow} opacity={palette.glowOpacity} />
+              {logo === "space" && (
+                <>
+                  <ellipse cx="47" cy="21" rx="15" ry="8" fill="#8b5cf6" opacity="0.34" />
+                  <ellipse cx="17" cy="46" rx="13" ry="6" fill="#22d3ee" opacity="0.24" />
+                  <circle cx="13.5" cy="19" r="0.85" fill="#ffffff" opacity="0.9" />
+                  <circle cx="22" cy="15.5" r="0.5" fill="#ffffff" opacity="0.72" />
+                  <circle cx="49" cy="16" r="0.75" fill="#ffffff" opacity="0.88" />
+                  <circle cx="55" cy="25" r="0.55" fill="#ffffff" opacity="0.68" />
+                  <circle cx="9.5" cy="31" r="0.5" fill="#ffffff" opacity="0.6" />
+                  <circle cx="53" cy="45" r="0.65" fill="#ffffff" opacity="0.78" />
+                  <circle cx="20" cy="49" r="0.5" fill="#ffffff" opacity="0.62" />
+                  <circle cx="42" cy="50" r="0.45" fill="#ffffff" opacity="0.55" />
+                </>
+              )}
+              <g transform="rotate(24 32 32)">
+                <rect
+                  className="bl-sheen"
+                  x="0"
+                  y="-16"
+                  width="14"
+                  height="96"
+                  rx="4"
+                  fill="#ffffff"
+                  opacity="0.4"
+                />
+              </g>
+            </g>
+            <rect
+              x="2.7"
+              y="11.7"
+              width="58.6"
+              height="40.6"
+              rx="10.5"
+              fill="none"
+              stroke={palette.rim}
+              strokeWidth="1.1"
+            />
+            <g className="bl-letters">
+              <text
+                x="32.4"
+                y="39.9"
+                textAnchor="middle"
+                fontFamily="ANS, 'Segoe UI', Arial, sans-serif"
+                fontSize="10.6"
+                fontWeight="700"
+                fill={palette.shadow}
+                fillOpacity={logo === "white" ? 0.18 : 0.42}
+              >
+                WB<tspan fill={palette.s}>S</tspan>
+              </text>
+              <text
+                x="32.4"
+                y="38.7"
+                textAnchor="middle"
+                fontFamily="ANS, 'Segoe UI', Arial, sans-serif"
+                fontSize="10.6"
+                fontWeight="700"
+                fill={palette.w}
+              >
+                WB<tspan fill={palette.s}>S</tspan>
+              </text>
+            </g>
+          </g>
+          {LOGO_SEGS.map((seg, index) => (
+            <line
+              key={`shadow-${index}`}
+              x1={seg.x1}
+              y1={seg.y1 + 0.9}
+              x2={seg.x2}
+              y2={seg.y2 + 0.9}
+              className={`bl-seg bl-s${index + 1}`}
+              stroke={palette.shadow}
+              strokeOpacity="0.32"
+              strokeWidth={seg.width}
+              strokeLinecap="round"
+            />
+          ))}
+          {LOGO_SEGS.map((seg, index) => (
+            <line
+              key={`stroke-${index}`}
+              x1={seg.x1}
+              y1={seg.y1}
+              x2={seg.x2}
+              y2={seg.y2}
+              className={`bl-seg bl-s${index + 1}`}
+              stroke={palette.envStroke}
+              strokeOpacity={seg.opacity}
+              strokeWidth={seg.width}
+              strokeLinecap="round"
+            />
+          ))}
         </g>
-        <rect
-          x="2.7"
-          y="11.7"
-          width="58.6"
-          height="40.6"
-          rx="10.5"
-          fill="none"
-          stroke={palette.rim}
-          strokeWidth="1.1"
-        />
-        <path
-          d="M5.6 18.4 32 34.6 58.4 18.4"
-          fill="none"
-          stroke={palette.envStroke}
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0.46"
-        />
-        <path
-          d="M6.2 46.5 21.8 35.6"
-          fill="none"
-          stroke={palette.envStroke}
-          strokeWidth="1.2"
-          strokeLinecap="round"
-          opacity="0.2"
-        />
-        <path
-          d="M57.8 46.5 42.2 35.6"
-          fill="none"
-          stroke={palette.envStroke}
-          strokeWidth="1.2"
-          strokeLinecap="round"
-          opacity="0.2"
-        />
-        <text
-          x="32.4"
-          y="39.9"
-          textAnchor="middle"
-          fontFamily="ANS, 'Segoe UI', Arial, sans-serif"
-          fontSize="10.6"
-          fontWeight="700"
-          fill={palette.shadow}
-          fillOpacity={logo === "white" ? 0.18 : 0.42}
-        >
-          WB<tspan fill={palette.s}>S</tspan>
-        </text>
-        <text
-          x="32.4"
-          y="38.7"
-          textAnchor="middle"
-          fontFamily="ANS, 'Segoe UI', Arial, sans-serif"
-          fontSize="10.6"
-          fontWeight="700"
-          fill={palette.w}
-        >
-          WB<tspan fill={palette.s}>S</tspan>
-        </text>
       </svg>
     </span>
   );

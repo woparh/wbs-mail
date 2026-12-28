@@ -102,6 +102,15 @@ export function TitleBar({ subtitle, logo = DEFAULT_LOGO }: TitleBarProps) {
       </button>
       <button
         type="button"
+        className="tb-btn"
+        aria-label={maximized ? "Восстановить окно" : "Развернуть окно"}
+        title={maximized ? "Восстановить" : "Развернуть"}
+        onClick={toggleMaximize}
+      >
+        <Icon name={maximized ? "restore" : "maximize"} size={14} strokeWidth={1.6} />
+      </button>
+      <button
+        type="button"
         className="tb-btn close"
         aria-label="Закрыть окно"
         title="Закрыть"

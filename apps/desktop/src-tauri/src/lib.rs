@@ -6,9 +6,11 @@
 //! removing the last mailbox simply returns to that welcome screen. Other platforms without a
 //! secret store show the platform note instead of fictional mail.
 
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration as StdDuration;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -53,6 +55,33 @@ struct UiPrefs {
     legal_accepted: Option<String>,
     whats_new_seen: Option<String>,
     last_run_version: Option<String>,
+    /// Falling snow on the hub background; absent in older profiles, which keeps it on.
+    snow: Option<bool>,
+    /// WBSGlass parameters (same shape as WBS Kit `ui.wbsglass`), kept as raw JSON so a damaged
+    /// value is normalized on the web side instead of resetting every other preference.
+    wbsglass: Option<serde_json::Value>,
+    /// First HyperGlass build key: read once and migrated to `wbsglass`; never written back.
+    #[serde(skip_serializing)]
+    hyperglass: Option<serde_json::Value>,
+    /// Hide the window to the system tray on close instead of quitting; absent keeps it on.
+    minimize_to_tray: Option<bool>,
+    /// Show system notifications about new mail; absent keeps them on.
+    notifications: Option<bool>,
+}
+
+impl UiPrefs {
+    fn wbsglass_value(&self) -> Option<&serde_json::Value> {
+        self.wbsglass.as_ref().or(self.hyperglass.as_ref())
+    }
+
+    /// Copy with the legacy `hyperglass` key moved into `wbsglass`.
+    fn migrated(&self) -> UiPrefs {
+        UiPrefs {
+            wbsglass: self.wbsglass_value().cloned(),
+            hyperglass: None,
+            ..self.clone()
+        }
+    }
 }
 
 fn read_ui_prefs(path: &Path) -> UiPrefs {
@@ -107,6 +136,10 @@ pub struct AppState {
     real_support_note: Option<String>,
     oauth: Mutex<Option<OAuthFlow>>,
     oauth_counter: AtomicUsize,
+    /// Hide the main window to the tray when its close button is pressed.
+    minimize_to_tray: AtomicBool,
+    /// Set by «Выйти» in the tray menu so the close handler lets the app terminate.
+    quitting: AtomicBool,
     #[cfg(windows)]
     pending_update: Mutex<Option<PendingUpdate>>,
 }
@@ -264,17 +297,33 @@ mod windows_toast {
 
     pub const TOAST_APP_ID: &str = "ru.wopblockstudio.mail";
     const TOAST_ICON_FILE: &str = "wbs-mail-toast.png";
-    const TOAST_ICON_BYTES: &[u8] = include_bytes!("../icons/128x128@2x.png");
+    /// Default branded icon written to the toast file before the web view reports the selected logo.
+    pub const DEFAULT_ICON_BYTES: &[u8] = include_bytes!("../icons/128x128@2x.png");
 
-    /// Writes the branded postmark PNG and registers the WBS Mail AppUserModelID in HKCU.
+    /// Registers the WBS Mail AppUserModelID in HKCU and returns the toast icon file path.
+    /// `Some(png)` writes the logo selected in Settings; `None` (app start, every notification)
+    /// keeps the already saved logo and only seeds the default PNG when the file is missing or
+    /// broken, so a chosen logo is never overwritten back to the default.
     /// Idempotent and per-user only (no administrator rights, no system-wide changes).
-    pub fn ensure_identity(data_dir: &Path) -> Result<PathBuf, String> {
+    pub fn ensure_identity(data_dir: &Path, png: Option<&[u8]>) -> Result<PathBuf, String> {
         let icon_path = data_dir.join(TOAST_ICON_FILE);
-        let needs_write = std::fs::read(&icon_path)
-            .map(|bytes| bytes != TOAST_ICON_BYTES)
-            .unwrap_or(true);
-        if needs_write {
-            std::fs::write(&icon_path, TOAST_ICON_BYTES).map_err(err_string)?;
+        match png {
+            Some(bytes) => {
+                let needs_write = std::fs::read(&icon_path)
+                    .map(|current| current != bytes)
+                    .unwrap_or(true);
+                if needs_write {
+                    std::fs::write(&icon_path, bytes).map_err(err_string)?;
+                }
+            }
+            None => {
+                let usable = std::fs::metadata(&icon_path)
+                    .map(|meta| meta.len() >= 24)
+                    .unwrap_or(false);
+                if !usable {
+                    std::fs::write(&icon_path, DEFAULT_ICON_BYTES).map_err(err_string)?;
+                }
+            }
         }
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let (key, _) = hkcu
@@ -401,7 +450,7 @@ fn notify_incoming_mail(app: AppHandle, payload: IncomingToastPayload) -> Result
     #[cfg(windows)]
     {
         let dir = app.path().app_data_dir().map_err(err_string)?;
-        let icon = windows_toast::ensure_identity(&dir)?;
+        let icon = windows_toast::ensure_identity(&dir, None)?;
         windows_toast::show(&app, &icon, &payload)
     }
     #[cfg(not(windows))]
@@ -413,6 +462,410 @@ fn notify_incoming_mail(app: AppHandle, payload: IncomingToastPayload) -> Result
 
 fn err_string<E: std::fmt::Display>(error: E) -> String {
     error.to_string()
+}
+
+// ----- Inline and remote images of HTML messages -----
+//
+// Remote pictures are fetched by the native side (never directly from the web view) so that:
+//  - requests carry no cookies/referrer and cannot be used to reach the local network (SSRF);
+//  - only real raster images are returned, as `data:` URLs (the iframe keeps `img-src data:`);
+//  - results are capped in count/size and cached in memory for the session.
+
+const MAX_REMOTE_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_INLINE_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+const MAX_INLINE_IMAGE_TOTAL: usize = 30 * 1024 * 1024;
+const MAX_INLINE_IMAGES: usize = 40;
+const MAX_IMAGE_REDIRECTS: usize = 4;
+const REMOTE_IMAGE_TIMEOUT: StdDuration = StdDuration::from_secs(15);
+/// Total decoded/data-URL budget of the in-memory picture cache, so a hostile letter cannot pin
+/// hundreds of megabytes of images for the whole session.
+const MAX_REMOTE_IMAGE_CACHE_BYTES: usize = 48 * 1024 * 1024;
+const MAX_REMOTE_IMAGE_CACHE_ENTRIES: usize = 128;
+
+#[derive(Default)]
+struct RemoteImageCache {
+    entries: HashMap<String, String>,
+    bytes: usize,
+}
+
+static REMOTE_IMAGE_CACHE: OnceLock<Mutex<RemoteImageCache>> = OnceLock::new();
+
+fn remote_image_cache() -> &'static Mutex<RemoteImageCache> {
+    REMOTE_IMAGE_CACHE.get_or_init(|| Mutex::new(RemoteImageCache::default()))
+}
+
+/// Whitelisted raster image MIME types (SVG is deliberately excluded: inline SVG is active content).
+fn image_mime_from_header(raw: &str) -> Option<&'static str> {
+    let lower = raw
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    match lower.as_str() {
+        "image/png" => Some("image/png"),
+        "image/jpeg" | "image/jpg" | "image/pjpeg" => Some("image/jpeg"),
+        "image/gif" => Some("image/gif"),
+        "image/webp" => Some("image/webp"),
+        "image/bmp" | "image/x-ms-bmp" => Some("image/bmp"),
+        "image/avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
+/// Detects the image type from magic bytes so a mislabeled server response cannot smuggle HTML/JS.
+fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if bytes.len() >= 14 && &bytes[0..2] == b"BM" {
+        Some("image/bmp")
+    } else if bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && (&bytes[8..12] == b"avif" || &bytes[8..12] == b"avis")
+    {
+        Some("image/avif")
+    } else {
+        None
+    }
+}
+
+fn normalize_inline_image_mime(header: &str, bytes: &[u8]) -> Option<&'static str> {
+    sniff_image_mime(bytes).or_else(|| image_mime_from_header(header))
+}
+
+fn image_data_url(mime: &str, bytes: &[u8]) -> String {
+    format!("data:{mime};base64,{}", BASE64.encode(bytes))
+}
+
+fn is_blocked_ipv4(v4: Ipv4Addr) -> bool {
+    let o = v4.octets();
+    v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_multicast()
+        || v4.is_documentation()
+        || o[0] == 0 // 0.0.0.0/8 "this network"
+        || (o[0] == 100 && (o[1] & 0xc0) == 64) // 100.64.0.0/10 carrier-grade NAT
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0.0/24 IETF protocol assignments
+        || (o[0] == 198 && (o[1] == 18 || o[1] == 19)) // 198.18.0.0/15 benchmarking
+        || o[0] >= 224 // multicast 224.0.0.0/4 and reserved 240.0.0.0/4
+}
+
+fn is_blocked_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_blocked_ipv4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_blocked_ipv4(v4);
+            }
+            let seg = v6.segments();
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (seg[0] & 0xfe00) == 0xfc00 // fc00::/7 unique local
+                || (seg[0] & 0xffc0) == 0xfe80 // fe80::/10 link-local
+                || (seg[0] == 0x2001 && seg[1] == 0x0db8) // 2001:db8::/32 documentation
+                || (seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 0) // 64:ff9b::/96 NAT64 (can embed private IPv4)
+                || (seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2] == 1) // 64:ff9b:1::/48 local-use NAT64
+                || (seg[0] == 0x2001 && seg[1] == 0x0000) // 2001::/32 Teredo (tunnels can target private hosts)
+                || seg[0] == 0x2002 // 2002::/16 6to4 (embeds an IPv4 address)
+                || v6.to_ipv4().is_some() // IPv4-compatible ::a.b.c.d
+        }
+    }
+}
+
+/// Accepts only http(s) image URLs on public hosts; rejects credentials, localhost and literal
+/// private/service addresses. Domain names are additionally resolved and checked before the fetch.
+fn validate_image_url(raw: &str) -> Result<reqwest::Url, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("пустой адрес изображения".into());
+    }
+    if trimmed.len() > 4096 {
+        return Err("слишком длинный адрес изображения".into());
+    }
+    let url =
+        reqwest::Url::parse(trimmed).map_err(|_| "некорректный адрес изображения".to_string())?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("загружать можно только http(s)-изображения".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("адрес с логином и паролем не поддерживается".into());
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| "в адресе изображения нет сервера".to_string())?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let host_lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if host_lower == "localhost" || host_lower.ends_with(".localhost") {
+        return Err("адрес изображения ведёт на локальный компьютер".into());
+    }
+    if let Ok(ip) = host_lower.parse::<IpAddr>() {
+        if is_blocked_ip(ip) {
+            return Err("адрес изображения ведёт в локальную или служебную сеть".into());
+        }
+    }
+    Ok(url)
+}
+
+async fn resolve_public_address(host: &str, port: u16) -> Result<SocketAddr, String> {
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|_| "не удалось найти сервер изображения".to_string())?
+        .collect();
+    if addrs.is_empty() {
+        return Err("не удалось найти сервер изображения".into());
+    }
+    if addrs.iter().any(|addr| is_blocked_ip(addr.ip())) {
+        return Err(
+            "адрес изображения ведёт в локальную или служебную сеть — загрузка отключена".into(),
+        );
+    }
+    Ok(addrs[0])
+}
+
+async fn fetch_remote_image_inner(raw: &str) -> Result<String, String> {
+    let mut current = raw.trim().to_string();
+    for hop in 0..=MAX_IMAGE_REDIRECTS {
+        let url = validate_image_url(&current)?;
+        let host = url
+            .host_str()
+            .ok_or_else(|| "в адресе изображения нет сервера".to_string())?
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_string();
+        let port = url.port_or_known_default().unwrap_or(443);
+        let addr = resolve_public_address(&host, port).await?;
+        let mut builder = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            // Never route through an environment/system proxy: the proxy would resolve the host
+            // itself and bypass the pinned, SSRF-checked address below.
+            .no_proxy()
+            .timeout(REMOTE_IMAGE_TIMEOUT)
+            .connect_timeout(StdDuration::from_secs(8))
+            .user_agent(format!("WBS-Mail/{APP_VERSION}"));
+        // Pin the already-validated address so a second DNS answer cannot redirect us inward.
+        if host.parse::<IpAddr>().is_err() {
+            builder = builder.resolve(&host, addr);
+        }
+        let client = builder
+            .build()
+            .map_err(|e| format!("не удалось подготовить загрузку изображения: {e}"))?;
+        let mut response = client
+            .get(url.clone())
+            .header(
+                reqwest::header::ACCEPT,
+                "image/avif,image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8",
+            )
+            .send()
+            .await
+            .map_err(|e| format!("не удалось загрузить изображение: {e}"))?;
+        let status = response.status();
+        if status.is_redirection() {
+            if hop == MAX_IMAGE_REDIRECTS {
+                return Err("слишком много перенаправлений у изображения".into());
+            }
+            let location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_string)
+                .ok_or_else(|| "сервер изображения вернул пустое перенаправление".to_string())?;
+            let next = url
+                .join(&location)
+                .map_err(|_| "некорректное перенаправление изображения".to_string())?;
+            current = next.to_string();
+            continue;
+        }
+        if !status.is_success() {
+            return Err(format!(
+                "сервер изображения ответил кодом {}",
+                status.as_u16()
+            ));
+        }
+        if let Some(length) = response.content_length() {
+            if length as usize > MAX_REMOTE_IMAGE_BYTES {
+                return Err("изображение слишком большое (больше 8 МБ)".into());
+            }
+        }
+        let header_mime = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        if !header_mime.trim().is_empty() && image_mime_from_header(&header_mime).is_none() {
+            return Err("сервер вернул не изображение".into());
+        }
+        let mut bytes: Vec<u8> = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|e| format!("не удалось дочитать изображение: {e}"))?
+        {
+            if bytes.len().saturating_add(chunk.len()) > MAX_REMOTE_IMAGE_BYTES {
+                return Err("изображение слишком большое (больше 8 МБ)".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if bytes.is_empty() {
+            return Err("сервер вернул пустое изображение".into());
+        }
+        // Strictly by magic bytes: a server that labels HTML/JS as image/png must not get through.
+        let mime = sniff_image_mime(&bytes)
+            .ok_or_else(|| "ответ сервера не похож на изображение".to_string())?;
+        return Ok(image_data_url(mime, &bytes));
+    }
+    Err("слишком много перенаправлений у изображения".into())
+}
+
+/// Downloads one remote picture for an HTML letter and returns it as a `data:` URL.
+#[tauri::command]
+async fn fetch_remote_image(url: String) -> Result<String, String> {
+    let key = url.trim().to_string();
+    validate_image_url(&key)?;
+    if let Some(hit) = remote_image_cache()
+        .lock()
+        .ok()
+        .and_then(|cache| cache.entries.get(&key).cloned())
+    {
+        return Ok(hit);
+    }
+    let data_url = fetch_remote_image_inner(&key).await?;
+    if data_url.len() > MAX_REMOTE_IMAGE_CACHE_BYTES {
+        return Ok(data_url);
+    }
+    if let Ok(mut cache) = remote_image_cache().lock() {
+        if cache.entries.len() >= MAX_REMOTE_IMAGE_CACHE_ENTRIES
+            || cache.bytes.saturating_add(data_url.len()) > MAX_REMOTE_IMAGE_CACHE_BYTES
+        {
+            cache.entries.clear();
+            cache.bytes = 0;
+        }
+        if let Some(previous) = cache.entries.insert(key, data_url.clone()) {
+            cache.bytes = cache.bytes.saturating_sub(previous.len());
+        }
+        cache.bytes = cache.bytes.saturating_add(data_url.len());
+    }
+    Ok(data_url)
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct InlineImage {
+    content_id: String,
+    filename: String,
+    mime: String,
+    data_url: String,
+}
+
+/// Returns image attachments of a message that can be shown in place of `cid:` references.
+#[tauri::command]
+async fn load_inline_images(
+    state: State<'_, AppState>,
+    message_id: i64,
+) -> Result<Vec<InlineImage>, String> {
+    let engine = state.active_engine()?;
+    let rows = engine
+        .store()
+        .list_inline_attachments(message_id)
+        .map_err(err_string)?;
+    let mut total = 0usize;
+    let mut out = Vec::new();
+    for row in rows {
+        if out.len() >= MAX_INLINE_IMAGES {
+            break;
+        }
+        if row.data.is_empty() || row.data.len() > MAX_INLINE_IMAGE_BYTES {
+            continue;
+        }
+        let Some(mime) = normalize_inline_image_mime(&row.mime, &row.data) else {
+            continue;
+        };
+        total = total.saturating_add(row.data.len());
+        if total > MAX_INLINE_IMAGE_TOTAL {
+            break;
+        }
+        out.push(InlineImage {
+            content_id: row.content_id,
+            filename: row.filename,
+            mime: mime.to_string(),
+            data_url: image_data_url(mime, &row.data),
+        });
+    }
+    Ok(out)
+}
+
+// ----- App logo: native window icon (taskbar / Alt+Tab) and Windows toast icon -----
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppLogoPayload {
+    rgba_base64: String,
+    png_base64: String,
+    width: u32,
+    height: u32,
+}
+
+/// Applies the logo variant selected in Settings to the native window icon and the Windows
+/// notification icon. The web view rasterizes the vector logo (RGBA pixels + PNG), so the native
+/// layer needs no image decoder and no extra bundled assets.
+#[tauri::command]
+fn set_app_logo(app: AppHandle, payload: AppLogoPayload) -> Result<(), String> {
+    let width = payload.width;
+    let height = payload.height;
+    if width == 0 || height == 0 || width > 1024 || height > 1024 {
+        return Err("некорректный размер логотипа".into());
+    }
+    let expected = (width as usize)
+        .saturating_mul(height as usize)
+        .saturating_mul(4);
+    let rgba = BASE64
+        .decode(payload.rgba_base64.trim())
+        .map_err(|_| "не удалось прочитать логотип".to_string())?;
+    if rgba.len() != expected {
+        return Err("некорректные данные логотипа".into());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let window = app
+            .get_webview_window("main")
+            .ok_or_else(|| "окно приложения не найдено".to_string())?;
+        window
+            .set_icon(tauri::image::Image::new_owned(rgba.clone(), width, height))
+            .map_err(|e| format!("не удалось сменить значок окна: {e}"))?;
+        // The tray icon follows the logo selected in Settings as well.
+        if let Some(tray) = app.tray_by_id("wbs-mail-tray") {
+            let _ = tray.set_icon(Some(tauri::image::Image::new_owned(rgba, width, height)));
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = rgba;
+    }
+    #[cfg(windows)]
+    {
+        let png = BASE64
+            .decode(payload.png_base64.trim())
+            .map_err(|_| "не удалось прочитать значок уведомлений".to_string())?;
+        if png.len() < 24 || png.len() > 512 * 1024 || &png[..8] != b"\x89PNG\r\n\x1a\n" {
+            return Err("некорректный значок уведомлений".into());
+        }
+        let dir = app.path().app_data_dir().map_err(err_string)?;
+        windows_toast::ensure_identity(&dir, Some(&png))?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = payload.png_base64;
+    }
+    Ok(())
 }
 
 // ----- Real mailboxes: provider presets, connection test, account persistence, OAuth -----
@@ -732,7 +1185,7 @@ fn check_for_update() -> Result<UpdateInfo, String> {
 #[tauri::command]
 fn load_ui_prefs(app: AppHandle) -> Result<UiPrefs, String> {
     let dir = app.path().app_data_dir().map_err(err_string)?;
-    Ok(read_ui_prefs(&dir.join(UI_PREFS_FILE)))
+    Ok(read_ui_prefs(&dir.join(UI_PREFS_FILE)).migrated())
 }
 
 /// Atomically saves UI preferences next to the mailbox database.
@@ -947,13 +1400,20 @@ async fn run_oauth_flow(
 // ----- Settings: real liquid-glass backdrop, autostart and notification shortcuts -----
 
 /// Applies the per-user Windows Acrylic backdrop with a tint that matches the active theme.
-/// Falls back to Mica when Acrylic is unavailable (older Windows 10 builds).
+/// Falls back to Mica when Acrylic is unavailable (older Windows 10 builds). With WBSGlass on,
+/// the native material is removed instead: like WBS Kit, the transparent window then shows the
+/// desktop sharply through the web view's own dark veil and glass panels.
 #[cfg(windows)]
-fn apply_windows_glass(app: &AppHandle, theme: &str) {
+fn apply_windows_glass(app: &AppHandle, theme: &str, wbsglass: bool) {
     use tauri::Manager;
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
+    if wbsglass {
+        let _ = window_vibrancy::clear_acrylic(&window);
+        let _ = window_vibrancy::clear_mica(&window);
+        return;
+    }
     let tint = if theme == "light" {
         (232, 236, 250, 150)
     } else {
@@ -964,18 +1424,81 @@ fn apply_windows_glass(app: &AppHandle, theme: &str) {
     }
 }
 
-/// Re-tints the native Windows blur when the in-app light/dark theme changes.
+/// Re-tints (or clears) the native Windows blur when the theme or WBSGlass mode changes.
 #[tauri::command]
-fn set_glass_tint(app: AppHandle, theme: String) -> Result<(), String> {
+fn set_glass_tint(app: AppHandle, theme: String, wbsglass: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
-        apply_windows_glass(&app, &theme);
+        apply_windows_glass(&app, &theme, wbsglass);
     }
     #[cfg(not(windows))]
     {
-        let _ = (&app, &theme);
+        let _ = (&app, &theme, wbsglass);
     }
     Ok(())
+}
+
+// ----- System tray: close hides the window; the tray menu restores it or quits -----
+
+/// Creates the tray icon (desktop only). Left click opens the main window, the context menu has
+/// «Открыть WBS Mail» and «Выйти». Android has no tray: closing the window quits as before.
+#[cfg(not(target_os = "android"))]
+fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    let open = MenuItem::with_id(app, "tray-open", "Открыть WBS Mail", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "tray-quit", "Выйти", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &quit])?;
+    // 32×32 RGBA pixels of icons/32x32.png, so the tray needs no PNG decoder (no extra crates).
+    let icon =
+        tauri::image::Image::new_owned(include_bytes!("../icons/tray-32.rgba").to_vec(), 32, 32);
+    TrayIconBuilder::with_id("wbs-mail-tray")
+        .icon(icon)
+        .tooltip("WBS Mail")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "tray-open" => show_main_window(app),
+            "tray-quit" => quit_app(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "android"))]
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn quit_app(app: &AppHandle) {
+    app.state::<AppState>()
+        .quitting
+        .store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+/// Updates whether the close button hides the window to the tray (the web side persists the
+/// preference in `ui-prefs.json`; the native close handler only needs the live value).
+#[tauri::command]
+fn set_tray_behavior(state: State<AppState>, enabled: bool) {
+    state.minimize_to_tray.store(enabled, Ordering::SeqCst);
 }
 
 /// Opens the Windows page where system notifications (and Focus Assist) can be toggled.
@@ -1788,9 +2311,37 @@ fn build_real_engine(db_path: &PathBuf) -> Result<Arc<Engine>, Box<dyn std::erro
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            #[cfg(not(target_os = "android"))]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
+                let state = window.app_handle().state::<AppState>();
+                if state.quitting.load(Ordering::SeqCst) {
+                    return;
+                }
+                if state.minimize_to_tray.load(Ordering::SeqCst) {
+                    // Like WBS Kit: the close button hides the window; the process keeps running
+                    // in the tray until «Выйти» (or Task Manager) is used.
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+            #[cfg(target_os = "android")]
+            let _ = (window, event);
+        })
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            let saved_prefs = read_ui_prefs(&dir.join(UI_PREFS_FILE)).migrated();
+            let wbsglass_on = saved_prefs
+                .wbsglass
+                .as_ref()
+                .and_then(|value| value.get("on"))
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            let minimize_to_tray = saved_prefs.minimize_to_tray.unwrap_or(true);
             // Older builds kept fictional mail in a throwaway demo database; wipe it so no
             // demo leftovers remain on disk now that the app works only with real mailboxes.
             let legacy_demo_db = dir.join(LEGACY_DEMO_DB_FILE);
@@ -1805,12 +2356,32 @@ pub fn run() {
                 // Signed auto-updates from GitHub Releases (desktop Windows only).
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;
-                if let Err(error) = windows_toast::ensure_identity(&dir) {
+                if let Err(error) = windows_toast::ensure_identity(&dir, None) {
                     eprintln!("WBS Mail: не удалось зарегистрировать Windows-уведомления: {error}");
                 }
-                // Real OS backdrop blur behind the transparent WebView (liquid glass).
-                apply_windows_glass(app.handle(), "dark");
+                // Real OS backdrop blur behind the transparent WebView (liquid glass), unless
+                // WBSGlass is on: then the desktop must show through sharply without Acrylic.
+                apply_windows_glass(
+                    app.handle(),
+                    saved_prefs.theme.as_deref().unwrap_or("dark"),
+                    wbsglass_on,
+                );
             }
+            #[cfg(not(target_os = "android"))]
+            {
+                if let Err(error) = setup_tray(app.handle()) {
+                    eprintln!("WBS Mail: не удалось создать иконку в трее: {error}");
+                }
+                // «Запускать при входе в Windows» starts hidden in the tray; a manual launch
+                // shows the window as usual.
+                if std::env::args().any(|arg| arg == "--autostart") {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                }
+            }
+            #[cfg(target_os = "android")]
+            let _ = (wbsglass_on, minimize_to_tray);
             let mut real_engine: Option<Arc<Engine>> = None;
             let mut real_support_note: Option<String> = None;
             #[cfg(any(windows, target_os = "android"))]
@@ -1834,6 +2405,8 @@ pub fn run() {
                 real_support_note,
                 oauth: Mutex::new(None),
                 oauth_counter: AtomicUsize::new(0),
+                minimize_to_tray: AtomicBool::new(minimize_to_tray),
+                quitting: AtomicBool::new(false),
                 #[cfg(windows)]
                 pending_update: Mutex::new(None),
             });
@@ -1859,6 +2432,7 @@ pub fn run() {
             set_autostart,
             open_notification_settings,
             set_glass_tint,
+            set_tray_behavior,
             list_provider_presets,
             connect_account_password,
             remove_account,
@@ -1871,7 +2445,10 @@ pub fn run() {
             download_update,
             install_downloaded_update,
             load_ui_prefs,
-            save_ui_prefs
+            save_ui_prefs,
+            load_inline_images,
+            fetch_remote_image,
+            set_app_logo
         ])
         .run(tauri::generate_context!())
         .expect("error while running WBS Mail");
@@ -2400,6 +2977,20 @@ mod tests {
             legal_accepted: Some("2026-12-28.3".into()),
             whats_new_seen: Some("0.1.4".into()),
             last_run_version: Some("0.1.4".into()),
+            snow: Some(false),
+            wbsglass: Some(serde_json::json!({
+                "on": true,
+                "frost": 70,
+                "tint": 50,
+                "refract": 67,
+                "sat": 50,
+                "surface": 62,
+                "flat": false,
+                "freeze": true
+            })),
+            hyperglass: None,
+            minimize_to_tray: Some(false),
+            notifications: Some(true),
         };
         write_ui_prefs(&path, &first).expect("write prefs");
         assert_eq!(read_ui_prefs(&path), first);
@@ -2412,6 +3003,53 @@ mod tests {
         write_ui_prefs(&path, &second).expect("replace prefs");
         assert_eq!(read_ui_prefs(&path), second);
         assert!(!path.with_extension("json.tmp").exists());
+
+        // Profiles written before snow/WBSGlass keep their theme, legal acceptance and logo;
+        // missing fields stay None (snow and tray/notifications default to on, WBSGlass to off).
+        std::fs::write(
+            &path,
+            br#"{"theme":"dark","legal_accepted":"2026-12-27.1"}"#,
+        )
+        .expect("write legacy prefs");
+        let legacy = read_ui_prefs(&path);
+        assert_eq!(legacy.theme.as_deref(), Some("dark"));
+        assert_eq!(legacy.legal_accepted.as_deref(), Some("2026-12-27.1"));
+        assert_eq!(legacy.snow, None);
+        assert_eq!(legacy.wbsglass, None);
+        assert_eq!(legacy.minimize_to_tray, None);
+        assert_eq!(legacy.notifications, None);
+
+        // A profile saved by the first HyperGlass build keeps its parameters as `wbsglass`, and
+        // saving it back drops the legacy `hyperglass` key.
+        std::fs::write(
+            &path,
+            br#"{"theme":"light","hyperglass":{"on":true,"frost":81}}"#,
+        )
+        .expect("write legacy hyperglass");
+        let migrated = read_ui_prefs(&path).migrated();
+        assert_eq!(
+            migrated.wbsglass_value(),
+            Some(&serde_json::json!({ "on": true, "frost": 81 }))
+        );
+        assert_eq!(migrated.hyperglass, None);
+        write_ui_prefs(&path, &migrated).expect("write migrated");
+        let stored = std::fs::read_to_string(&path).expect("read migrated");
+        assert!(stored.contains("\"wbsglass\""));
+        assert!(!stored.contains("hyperglass"));
+
+        // A damaged WBSGlass value does not reset the rest of the preferences.
+        std::fs::write(
+            &path,
+            br#"{"theme":"light","snow":false,"wbsglass":{"frost":"broken"}}"#,
+        )
+        .expect("write damaged wbsglass");
+        let damaged = read_ui_prefs(&path);
+        assert_eq!(damaged.theme.as_deref(), Some("light"));
+        assert_eq!(damaged.snow, Some(false));
+        assert_eq!(
+            damaged.wbsglass,
+            Some(serde_json::json!({ "frost": "broken" }))
+        );
 
         std::fs::write(&path, b"{not valid json").expect("corrupt prefs");
         assert_eq!(read_ui_prefs(&path), UiPrefs::default());
@@ -2435,5 +3073,105 @@ mod tests {
         assert!(validate_external_url("http://github.com/woparh/wbs-mail").is_err());
         assert!(validate_external_url("https://example.com/woparh/wbs-mail").is_err());
         assert!(validate_external_url("file:///C:/Windows/System32/calc.exe").is_err());
+    }
+
+    #[test]
+    fn image_url_validation_rejects_local_and_non_http_targets() {
+        assert!(validate_image_url("https://i.imgur.com/abc.png").is_ok());
+        assert!(validate_image_url("http://cdn.example.com/pic.jpg?x=1").is_ok());
+        assert!(validate_image_url("https://8.8.8.8/px.gif").is_ok());
+        for bad in [
+            "file:///C:/Windows/win.ini",
+            "ftp://example.com/pic.png",
+            "data:image/png;base64,AAAA",
+            "javascript:alert(1)",
+            "https://user:pass@example.com/pic.png",
+            "http://localhost/pic.png",
+            "http://mail.localhost/pic.png",
+            "http://127.0.0.1/pic.png",
+            "http://10.1.2.3/pic.png",
+            "http://172.16.0.5/pic.png",
+            "http://192.168.1.10/pic.png",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://100.64.0.1/pic.png",
+            "http://0.0.0.0/pic.png",
+            "http://[::1]/pic.png",
+            "http://[fe80::1]/pic.png",
+            "http://[fd00::1]/pic.png",
+            "http://[::ffff:192.168.0.1]/pic.png",
+            "",
+        ] {
+            assert!(validate_image_url(bad).is_err(), "must reject {bad}");
+        }
+    }
+
+    #[test]
+    fn private_and_service_ips_are_blocked_for_images() {
+        for good in [
+            "8.8.8.8",
+            "1.1.1.1",
+            "93.184.216.34",
+            "2606:4700:4700::1111",
+        ] {
+            assert!(
+                !is_blocked_ip(good.parse().expect("ip")),
+                "must allow {good}"
+            );
+        }
+        for bad in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.31.255.255",
+            "192.168.0.1",
+            "169.254.169.254",
+            "100.127.0.1",
+            "0.0.0.0",
+            "198.18.0.1",
+            "::1",
+            "::",
+            "fc00::1",
+            "fe80::1",
+            "::ffff:10.0.0.1",
+            "2001:db8::1",
+        ] {
+            assert!(is_blocked_ip(bad.parse().expect("ip")), "must block {bad}");
+        }
+    }
+
+    #[test]
+    fn image_types_are_detected_from_bytes_and_headers() {
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0];
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 0];
+        let gif = b"GIF89a....";
+        let webp = b"RIFF\0\0\0\0WEBP....";
+        assert_eq!(sniff_image_mime(&png), Some("image/png"));
+        assert_eq!(sniff_image_mime(&jpeg), Some("image/jpeg"));
+        assert_eq!(sniff_image_mime(gif), Some("image/gif"));
+        assert_eq!(sniff_image_mime(webp), Some("image/webp"));
+        assert_eq!(sniff_image_mime(b"<html><script>alert(1)</script>"), None);
+        assert_eq!(
+            sniff_image_mime(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"),
+            None
+        );
+        assert_eq!(
+            image_mime_from_header("image/jpg; charset=binary"),
+            Some("image/jpeg")
+        );
+        assert_eq!(image_mime_from_header("IMAGE/PNG"), Some("image/png"));
+        // SVG is active content and must never pass as an inline picture.
+        assert_eq!(image_mime_from_header("image/svg+xml"), None);
+        assert_eq!(image_mime_from_header("text/html"), None);
+        assert_eq!(
+            normalize_inline_image_mime("image/svg+xml", &png),
+            Some("image/png"),
+            "magic bytes win over a hostile header"
+        );
+        assert_eq!(
+            normalize_inline_image_mime("image/svg+xml", b"<svg/>"),
+            None
+        );
+        let data = image_data_url("image/png", &png);
+        assert!(data.starts_with("data:image/png;base64,"));
+        assert!(data.ends_with(&BASE64.encode(png)));
     }
 }

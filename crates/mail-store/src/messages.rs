@@ -26,6 +26,15 @@ pub struct PlacementState {
     pub has_body: bool,
 }
 
+/// Raw bytes of an inline image attachment referenced from the HTML body via `cid:`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlineAttachment {
+    pub content_id: String,
+    pub filename: String,
+    pub mime: String,
+    pub data: Vec<u8>,
+}
+
 pub(crate) fn now_rfc3339() -> String {
     Utc::now().to_rfc3339()
 }
@@ -722,6 +731,28 @@ impl Store {
                 },
             )
             .optional()?)
+    }
+
+    /// Loads image attachments that carry a Content-ID (inline pictures referenced as `cid:` from
+    /// the HTML body). Some senders mark such parts as regular attachments, so `is_inline` is not
+    /// required; only non-empty `content_id` + image MIME + stored bytes are returned.
+    pub fn list_inline_attachments(&self, message_id: i64) -> StoreResult<Vec<InlineAttachment>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT content_id, filename, mime, data FROM attachments
+             WHERE message_id = ?1
+               AND content_id IS NOT NULL AND TRIM(content_id) <> ''
+               AND data IS NOT NULL AND lower(mime) LIKE 'image/%'
+             ORDER BY id ASC",
+        )?;
+        let rows = stmt.query_map(params![message_id], |r| {
+            Ok(InlineAttachment {
+                content_id: r.get::<_, String>(0)?,
+                filename: r.get::<_, String>(1)?,
+                mime: r.get::<_, String>(2)?,
+                data: r.get::<_, Vec<u8>>(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Removes all cached messages and sync state for a mailbox's account (debug / account reset).

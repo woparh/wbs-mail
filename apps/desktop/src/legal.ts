@@ -4,7 +4,11 @@
 
 export type LegalDocId = "privacy" | "terms" | "license" | "third-party";
 
-/** Revision of the bundled legal documents; bump it when the texts change so users accept again. */
+/**
+ * Revision of the bundled legal documents stored when the user accepts them. Like WBS Kit, the
+ * documents are accepted once on first launch and updates never ask for consent again, so a new
+ * revision does not re-trigger the acceptance window.
+ */
 export const LEGAL_VERSION = "2026-12-28.3";
 
 export interface LegalSection {

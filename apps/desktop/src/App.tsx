@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { exit, onBackButtonPress } from "@tauri-apps/api/app";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, errorText } from "./api";
 import {
@@ -38,9 +39,12 @@ import type {
   UpdateInfo,
   UpdatePhase,
   UpdateProgress,
+  WbsGlassPrefs,
 } from "./types";
 import { DEFAULT_ACCENT, normalizeAccent, type ThemeMode } from "./themes";
 import { DEFAULT_LOGO, normalizeLogo, type LogoVariant } from "./logo";
+import { applyAppLogo } from "./appIcon";
+import { applyWbsGlass, normalizeWbsGlass, setWbsGlassMaximized } from "./wbsglass";
 import { TitleBar } from "./components/TitleBar";
 import { Rail, type HubTab } from "./components/Rail";
 import { StarBanner } from "./components/HubChrome";
@@ -70,6 +74,12 @@ const LOGO_KEY = "wbs-mail-logo";
 const WHATS_NEW_KEY = "wbs-mail-whats-new";
 const LAST_RUN_VERSION_KEY = "wbs-mail-last-run-version";
 const UPDATE_DLG_SEEN_KEY = "wbs-mail-upd-dlg-seen";
+const SNOW_KEY = "wbs-mail-snow";
+const WBSGLASS_KEY = "wbs-mail-wbsglass";
+/** Key used by the first HyperGlass build; migrated once into WBSGLASS_KEY. */
+const LEGACY_WBSGLASS_KEY = "wbs-mail-hyperglass";
+const MINIMIZE_TO_TRAY_KEY = "wbs-mail-minimize-to-tray";
+const NOTIFICATIONS_KEY = "wbs-mail-notifications";
 
 function newAttachmentId(): string {
   try {
@@ -114,6 +124,15 @@ function writeStored(key: string, value: string): void {
     window.localStorage.setItem(key, value);
   } catch {
     /* storage unavailable: keep the in-memory value */
+  }
+}
+
+function readStoredJson(key: string): unknown {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -163,8 +182,10 @@ export default function App() {
   const [tab, setTab] = useState<HubTab>("mail");
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("appearance");
   const [connectOpen, setConnectOpen] = useState(false);
+  // Like WBS Kit, the documents are accepted once on first launch and are never re-asked after an
+  // update; any stored revision (including one accepted by an older WBS Mail) counts as accepted.
   const [legalAccepted, setLegalAccepted] = useState(
-    () => readStored(LEGAL_ACCEPTED_KEY, "") === LEGAL_VERSION,
+    () => readStored(LEGAL_ACCEPTED_KEY, "") !== "",
   );
   const [whatsNewSeen, setWhatsNewSeen] = useState(() => readStored(WHATS_NEW_KEY, ""));
   const [whatsNewUnseen, setWhatsNewUnseen] = useState(false);
@@ -197,6 +218,22 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() =>
     readStored(THEME_KEY, "dark") === "light" ? "light" : "dark",
   );
+  // Snow, tray hiding and notifications are on by default (also in older profiles without the
+  // keys); WBSGlass is off by default, exactly like WBS Kit.
+  const [snow, setSnow] = useState<boolean>(() => readStored(SNOW_KEY, "1") !== "0");
+  const [wbsglass, setWbsglass] = useState<WbsGlassPrefs>(() =>
+    normalizeWbsGlass(
+      readStoredJson(WBSGLASS_KEY) ?? readStoredJson(LEGACY_WBSGLASS_KEY),
+    ),
+  );
+  const [minimizeToTray, setMinimizeToTray] = useState<boolean>(
+    () => readStored(MINIMIZE_TO_TRAY_KEY, "1") !== "0",
+  );
+  const [notificationsOn, setNotificationsOn] = useState<boolean>(
+    () => readStored(NOTIFICATIONS_KEY, "1") !== "0",
+  );
+  const notificationsOnRef = useRef(notificationsOn);
+  notificationsOnRef.current = notificationsOn;
   const [prefsReady, setPrefsReady] = useState(false);
   const prefsRef = useRef<UiPrefs>({});
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -214,6 +251,23 @@ export default function App() {
     }
     if (typeof prefs.last_run_version === "string") {
       writeStored(LAST_RUN_VERSION_KEY, prefs.last_run_version);
+    }
+    if (typeof prefs.snow === "boolean") {
+      writeStored(SNOW_KEY, prefs.snow ? "1" : "0");
+    }
+    if (typeof prefs.minimize_to_tray === "boolean") {
+      writeStored(MINIMIZE_TO_TRAY_KEY, prefs.minimize_to_tray ? "1" : "0");
+    }
+    if (typeof prefs.notifications === "boolean") {
+      writeStored(NOTIFICATIONS_KEY, prefs.notifications ? "1" : "0");
+    }
+    if (prefs.wbsglass && typeof prefs.wbsglass === "object") {
+      writeStored(WBSGLASS_KEY, JSON.stringify(prefs.wbsglass));
+      try {
+        window.localStorage.removeItem(LEGACY_WBSGLASS_KEY);
+      } catch {
+        /* localStorage unavailable in a plain preview */
+      }
     }
   }, []);
 
@@ -254,6 +308,25 @@ export default function App() {
       const nextLegal = pick(remote?.legal_accepted, LEGAL_ACCEPTED_KEY, "");
       const nextWhatsNew = pick(remote?.whats_new_seen, WHATS_NEW_KEY, "");
       const nextLastRun = pick(remote?.last_run_version, LAST_RUN_VERSION_KEY, "");
+      const nextSnow =
+        typeof remote?.snow === "boolean" ? remote.snow : readStored(SNOW_KEY, "1") !== "0";
+      const storedWbsGlass =
+        readStoredJson(WBSGLASS_KEY) ?? readStoredJson(LEGACY_WBSGLASS_KEY);
+      const nextWbsGlass = normalizeWbsGlass(
+        remote?.wbsglass != null
+          ? remote.wbsglass
+          : remote?.hyperglass != null
+            ? remote.hyperglass
+            : storedWbsGlass,
+      );
+      const nextMinimizeToTray =
+        typeof remote?.minimize_to_tray === "boolean"
+          ? remote.minimize_to_tray
+          : readStored(MINIMIZE_TO_TRAY_KEY, "1") !== "0";
+      const nextNotifications =
+        typeof remote?.notifications === "boolean"
+          ? remote.notifications
+          : readStored(NOTIFICATIONS_KEY, "1") !== "0";
       prefsRef.current = {
         theme: nextTheme,
         accent: nextAccent,
@@ -261,13 +334,22 @@ export default function App() {
         legal_accepted: nextLegal,
         whats_new_seen: nextWhatsNew,
         last_run_version: nextLastRun,
+        snow: nextSnow,
+        wbsglass: nextWbsGlass,
+        minimize_to_tray: nextMinimizeToTray,
+        notifications: nextNotifications,
       };
       mirrorPrefs(prefsRef.current);
       setTheme(nextTheme);
       setAccent(nextAccent);
       setLogo(nextLogo);
-      setLegalAccepted(nextLegal === LEGAL_VERSION);
+      setLegalAccepted(nextLegal !== "");
       setWhatsNewSeen(nextWhatsNew);
+      setSnow(nextSnow);
+      setWbsglass(nextWbsGlass);
+      setMinimizeToTray(nextMinimizeToTray);
+      setNotificationsOn(nextNotifications);
+      notificationsOnRef.current = nextNotifications;
       setPrefsReady(true);
     })().catch(() => {
       if (!disposed) setPrefsReady(true);
@@ -287,13 +369,109 @@ export default function App() {
     if (prefsReady) persistPrefs({ accent, theme, logo });
   }, [accent, logo, persistPrefs, prefsReady, theme]);
 
-  // Windows: re-tint the native acrylic backdrop so light/dark glass stays in sync.
+  // The chosen logo is also the app icon: taskbar / Alt+Tab window icon and the Windows toast icon.
   useEffect(() => {
-    if (isAndroid) return;
-    void api.setGlassTint(theme).catch(() => {
+    if (!prefsReady || isAndroid) return;
+    void applyAppLogo(logo);
+  }, [logo, prefsReady]);
+
+  // Windows: re-tint the native acrylic backdrop for the theme, or clear it while WBSGlass is on
+  // so the desktop shows through the transparent window (the Rust setup already applied the saved
+  // mode before the web view loaded, so wait for hydration to avoid a flash of Acrylic).
+  useEffect(() => {
+    if (isAndroid || !prefsReady) return;
+    void api.setGlassTint(theme, wbsglass.on).catch(() => {
       /* native backdrop unavailable (browser preview or non-Windows) */
     });
-  }, [theme]);
+  }, [theme, wbsglass.on, prefsReady]);
+
+  // ----- WBSGlass glass mode + snow + tray/notification settings -----
+  // Applied after hydration and whenever the committed parameters change; slider previews call
+  // applyWbsGlass directly from Settings, so this effect does not need transient values.
+  useEffect(() => {
+    applyWbsGlass(wbsglass);
+  }, [wbsglass]);
+
+  const previewWbsGlass = useCallback((next: WbsGlassPrefs) => {
+    applyWbsGlass(next);
+  }, []);
+
+  const commitWbsGlass = useCallback(
+    (next: WbsGlassPrefs) => {
+      const normalized = normalizeWbsGlass(next);
+      setWbsglass(normalized);
+      persistPrefs({ wbsglass: normalized });
+    },
+    [persistPrefs],
+  );
+
+  const changeSnow = useCallback(
+    (next: boolean) => {
+      setSnow(next);
+      persistPrefs({ snow: next });
+    },
+    [persistPrefs],
+  );
+
+  const changeMinimizeToTray = useCallback(
+    (next: boolean) => {
+      setMinimizeToTray(next);
+      persistPrefs({ minimize_to_tray: next });
+    },
+    [persistPrefs],
+  );
+
+  const changeNotifications = useCallback(
+    (next: boolean) => {
+      setNotificationsOn(next);
+      notificationsOnRef.current = next;
+      persistPrefs({ notifications: next });
+      if (next && isAndroid && androidNotificationPermission() === "prompt") {
+        requestAndroidNotificationPermission();
+      }
+    },
+    [persistPrefs],
+  );
+
+  // The native close handler hides the window while this is on; keep Rust in sync after hydration.
+  useEffect(() => {
+    if (isAndroid || !prefsReady) return;
+    void api.setTrayBehavior(minimizeToTray).catch(() => {
+      /* browser preview or non-desktop platform */
+    });
+  }, [minimizeToTray, prefsReady]);
+
+  // «Отключать преломление по краям в развёрнутых окнах» needs the real window state.
+  useEffect(() => {
+    if (isAndroid) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    try {
+      const win = getCurrentWindow();
+      const sync = () => {
+        win
+          .isMaximized()
+          .then((value) => {
+            if (!disposed) setWbsGlassMaximized(value);
+          })
+          .catch(() => {});
+      };
+      sync();
+      win
+        .onResized(sync)
+        .then((fn) => {
+          if (disposed) fn();
+          else unlisten = fn;
+        })
+        .catch(() => {});
+    } catch {
+      /* plain browser preview */
+    }
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   // On Android the keyboard overlays the edge-to-edge WebView instead of resizing it.
   // MainActivity reports the IME inset so bottom sheets (compose) lift above the keyboard.
@@ -335,6 +513,9 @@ export default function App() {
       for (const notice of notices) {
         if (notifiedIdsRef.current.has(notice.message_id)) continue;
         notifiedIdsRef.current.add(notice.message_id);
+        // Notifications switched off in Settings: still remember the letter as processed so it
+        // does not pop up as a backlog when notifications are enabled again.
+        if (!notificationsOnRef.current) continue;
         const account = currentBoot?.accounts.find(
           (item) => item.account.id === notice.account_id,
         )?.account;
@@ -389,7 +570,7 @@ export default function App() {
   }, [notify]);
 
   useEffect(() => {
-    if (!isAndroid || !boot) return;
+    if (!isAndroid || !boot || !notificationsOnRef.current) return;
     // First launch: ask once through the system dialog after the UI has loaded.
     if (androidNotificationPermission() === "prompt") requestAndroidNotificationPermission();
   }, [boot]);
@@ -1032,7 +1213,7 @@ export default function App() {
     [openWhatsNew],
   );
 
-  /** First-launch legal acceptance: remembered for the current revision of the documents. */
+  /** First-launch legal acceptance: remembered permanently (updates do not ask again). */
   const acceptLegal = useCallback(() => {
     persistPrefs({ legal_accepted: LEGAL_VERSION });
     setLegalAccepted(true);
@@ -1478,7 +1659,8 @@ export default function App() {
     );
   }
 
-  // First launch after installation: accept the terms, privacy policy and license before the app opens.
+  // First launch after installation: accept the terms, privacy policy and license before the app
+  // opens. Shown once — like WBS Kit, later app updates do not ask for the documents again.
   if (!legalAccepted) {
     return (
       <Acceptance
@@ -1497,11 +1679,13 @@ export default function App() {
 
   return (
     <div className="app-bg hub-root">
-      <div className="snow-layer" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </div>
+      {snow && (
+        <div className="snow-layer" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </div>
+      )}
 
       <TitleBar subtitle="единый ящик" logo={logo} />
 
@@ -1608,7 +1792,6 @@ export default function App() {
                       <Reader
                         detail={detail}
                         loading={readerBusy}
-                        dark={theme === "dark"}
                         showAccounts={showAccounts}
                         onBack={clearSelection}
                         onReply={() => detail && openCompose(detail)}
@@ -1641,9 +1824,18 @@ export default function App() {
               theme={theme}
               accent={accent}
               logo={logo}
+              snow={snow}
+              wbsglass={wbsglass}
               onThemeChange={setTheme}
               onAccentChange={setAccent}
               onLogoChange={setLogo}
+              onSnowChange={changeSnow}
+              onWbsGlassPreview={previewWbsGlass}
+              onWbsGlassCommit={commitWbsGlass}
+              notificationsOn={notificationsOn}
+              onNotificationsChange={changeNotifications}
+              minimizeToTray={minimizeToTray}
+              onMinimizeToTrayChange={changeMinimizeToTray}
               notifPermission={notifPermission}
               onFixNotifications={fixNotifications}
               onNotify={notify}

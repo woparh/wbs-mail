@@ -1,4 +1,4 @@
-# Архитектура WBS Mail (0.1.5)
+# Архитектура WBS Mail (0.1.6)
 
 Краткая и актуальная карта проекта. История решений по версиям — в репозитории разработки; здесь только то, как всё устроено сейчас.
 
@@ -33,7 +33,7 @@
 - Демо-движка и демо-базы больше нет. Устаревший файл `wbs-mail-demo.sqlite3` (и его `-wal`/`-shm`) удаляется при старте.
 - `Bootstrap { accounts, version, real_accounts_supported, real_accounts_note }` — стартовые данные интерфейса.
 
-Основные команды: `get_bootstrap`, `list_inbox`, `open_message`, `set_seen`, `set_flagged`, `mark_answered`, `archive_message`, `trash_message`, `delete_forever`, `sync_all`, `send_mail`, `list_outbox`, `flush_outbox`, `notify_incoming_mail`, `read_local_files`, `get_autostart`, `set_autostart`, `open_notification_settings`, `set_glass_tint`, `list_provider_presets`, `connect_account_password`, `remove_account`, `oauth_start`, `oauth_status`, `oauth_reopen`, `oauth_cancel`, `open_external_link`, `check_for_update`, `install_update`.
+Основные команды: `get_bootstrap`, `list_inbox`, `open_message`, `set_seen`, `set_flagged`, `mark_answered`, `archive_message`, `trash_message`, `delete_forever`, `sync_all`, `send_mail`, `list_outbox`, `flush_outbox`, `notify_incoming_mail`, `read_local_files`, `get_autostart`, `set_autostart`, `open_notification_settings`, `set_glass_tint`, `set_app_logo`, `set_tray_behavior`, `list_provider_presets`, `connect_account_password`, `remove_account`, `oauth_start`, `oauth_status`, `oauth_reopen`, `oauth_cancel`, `open_external_link`, `check_for_update`, `install_update`.
 
 ### Подключение ящика
 
@@ -46,6 +46,14 @@
 
 - Windows: WinRT toast через `tauri-winrt-notification`; AUMID `ru.wopblockstudio.mail` регистрируется в HKCU, иконка-штемпель пишется в папку данных. Клик открывает письмо (`mail:notification-tap`).
 - Android: `MainActivity.kt` показывает уведомление через `NotificationCompat` с фирменной разметкой; payload не содержит демо-признаков.
+- Тумблер «Показывать уведомления о новых письмах» (default true, «Настройки → Уведомления») хранится в `ui-prefs.json` (`notifications`) и localStorage (`wbs-mail-notifications`). При выключенных уведомлениях `handleArrivals` не вызывает системный показ, но id письма всё равно помечается обработанным; на Android разрешение запрашивается только при включённых уведомлениях.
+
+### Трей, закрытие и автозапуск (Windows)
+
+- Трей `wbs-mail-tray` (`setup_tray`, `#[cfg(not(target_os = "android"))]`): меню «Открыть WBS Mail» (`tray-open`) / «Выйти» (`tray-quit`), левый клик открывает окно (`show_menu_on_left_click(false)`). Иконка трея — `icons/tray-32.rgba` (32×32 RGBA, `Image::new_owned`), при смене логотипа `set_app_logo` обновляет и её.
+- `CloseRequested` для окна `main`: если `minimize_to_tray` включён и приложение не завершается (`!quitting`), вызываются `prevent_close()` и `window.hide()`; при выключенном тумблере «Скрывать в трей при закрытии» крестик закрывает приложение. «Выйти» в меню трея ставит `quitting` и завершает процесс.
+- Флаг `--autostart` (запись автозапуска в `HKCU\...\Run`) запускает окно сразу скрытым в трей. Тумблер «Скрывать в трей при закрытии» (default true, «Настройки → Запуск») хранится в `ui-prefs.json` (`minimize_to_tray`) и localStorage (`wbs-mail-minimize-to-tray`), синхронизируется командой `set_tray_behavior(enabled)`.
+- На Android трея нет: `set_tray_behavior`/`set_glass_tint` — no-op (non-Windows), окно закрывается системно, как раньше.
 
 ### Внешние ссылки
 
@@ -57,7 +65,7 @@
 - Команда `check_for_update` возвращает `{ available, version, notes, date }`. Скачивание и установка разделены: `download_update` скачивает подписанный установщик, проверяет подпись и отдаёт прогресс через `mail:update-progress` (`downloading` → `verifying`), а `install_downloaded_update` повторно проверяет версию и ставит его через фирменный мастер в тихом режиме (`/P` + `/UPDATE` → встроенный NSIS запускается с `/S`).
 - В интерфейсе: тихая проверка при запуске (~2,6 с), ручная проверка в «О программе» и в окне «Что нового». Полоса `.upd-strip` над почтой показывается только при `updateInfo?.available` и без обновления не занимает место. Окно `UpdateDialogs` повторяет поток WBS Kit: `downloading → verifying → ready → installing | error`, затем перезапуск приложения.
 - После запуска новой версии `App.tsx` сравнивает `wbs-mail-last-run-version` с версией из bootstrap и один раз показывает `AfterUpdateDialog`.
-- Настройки интерфейса (тема, акцент, логотип, принятые документы) хранятся в `ui-prefs.json` рядом с базой писем (`load_ui_prefs`/`save_ui_prefs`, атомарная запись) и зеркалируются в localStorage. Оболочка повторяет WBS Kit: `.app-bg.hub-root` + снег + `TitleBar` + плавающий `.rail.glass` + `.content` с полноэкранными «Что нового», «Настройки» и «О программе» (`HubChrome.tsx`, `About.tsx`, `styles/hub.css`). Логотипы почтовых сервисов вместо буквенных аватаров — `components/ProviderLogo.tsx`.
+- Настройки интерфейса (тема, акцент, логотип, принятые документы, снег, параметры WBSGlass, уведомления и поведение трея) хранятся в `ui-prefs.json` рядом с базой писем (`load_ui_prefs`/`save_ui_prefs`, атомарная запись) и зеркалируются в localStorage. `UiPrefs.wbsglass` и legacy-поле `hyperglass` (`#[serde(skip_serializing)]`) в Rust — сырой JSON (`Option<serde_json::Value>`): `UiPrefs::migrated()` переносит старый `hyperglass` в `wbsglass`, фронт нормализует значения (`src/wbsglass.ts`), поэтому повреждённое значение не сбрасывает остальные настройки; старые ключи `wbs-mail-hyperglass` мигрируют в `wbs-mail-wbsglass`. Оболочка повторяет WBS Kit: `.app-bg.hub-root` + снег (включён по умолчанию, тумблер в «Оформлении») + `TitleBar` + плавающий `.rail.glass` + `.content` с полноэкранными «Что нового», «Настройки» и «О программе» (`HubChrome.tsx`, `About.tsx`, `styles/hub.css`). WBSGlass — слой стекла `.glass` по формулам WBS Kit v2 (`src/styles/wbsglass.css`, карточка `components/WbsGlassSettings.tsx`), выключен по умолчанию; при включении `set_glass_tint(theme, true)` снимает нативный Acrylic/Mica (`clear_acrylic`/`clear_mica`), чтобы за панелями был виден рабочий стол, при выключении возвращает нативный фон по теме. Логотип `LogoMark` (`icons.tsx`, `styles/brand-logo.css`) — сборный анимированный конверт WBS (цикл 4.8 с, `prefers-reduced-motion` → статичный знак), используется в шапке, рейле, «О программе», согласии, приветствии и превью настроек; выбранный логотип также становится иконкой окна/трея/тоста (`set_app_logo`, `src/appIcon.ts`). Логотипы почтовых сервисов вместо буквенных аватаров — `components/ProviderLogo.tsx`.
 - Приватный ключ подписи (`TAURI_SIGNING_PRIVATE_KEY`) хранится вне репозитория; в репозитории только публичный ключ.
 - Формат `latest.json`: `version`, `notes`, `pub_date`, `platforms["windows-x86_64"] = { signature, url }`. Установщик в релизе называется `WBS-Mail-<версия>-x64-setup.exe`, рядом лежит `.sig`.
 
@@ -69,7 +77,7 @@
 - Вход через браузер (OAuth) на Android пока не поддерживается: `list_provider_presets` принудительно отдаёт `oauth_ready = false`, мастер скрывает вкладку OAuth; Outlook без OAuth показывает понятное пояснение. Кнопки официальных страниц паролей приложений работают и на Android через `WBSAndroid.openUrl` с тем же точным белым списком.
 - На Android почта обновляется сама: при запуске, при возвращении в приложение и раз в минуту, пока оно открыто (на Windows — раз в 3 минуты); в нижней панели `Rail` есть кнопка синхронизации.
 - Секреты не попадают в SQLite и журналы; при удалении ящика `Engine::remove_account` стирает запись из хранилища через тот же мост.
-- Интерфейс на Android — непрозрачный фон-аврора; эффекты жидкого стекла включаются только для `html[data-platform="windows"]`.
+- Интерфейс на Android — непрозрачный фон-аврора; эффекты жидкого стекла включаются только для `html[data-platform="windows"]`. Трея и тумблера трея нет, `set_tray_behavior`/`set_glass_tint` — no-op, окно закрывается системно, как раньше.
 
 ## Безопасность интерфейса
 
@@ -92,7 +100,7 @@ npm run tauri build      # NSIS-основа → target\release\bundle\nsis
 
 # фирменный мастер установки WPF вокруг NSIS и подпись внешнего exe
 $env:TAURI_SIGNING_PRIVATE_KEY = '<путь к ключу или base64>'
-node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.5-x64-setup.exe
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.6-x64-setup.exe
 
 # Android (JDK 21, Android SDK/NDK); выравнивание под 16-килобайтные страницы памяти
 $env:RUSTFLAGS = '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384'
@@ -101,7 +109,7 @@ npm run tauri android build -- --debug --apk --target aarch64               # о
 npm run tauri android build -- --debug --apk --target x86_64                # только эмулятор
 ```
 
-Текущая версия — **0.1.5** (оболочка и полноэкранные разделы в стиле WBS Kit, логотипы почтовых сервисов вместо букв, логотип-конверт WBS и шесть его вариантов, коралловый акцент по умолчанию, надёжное сохранение настроек, окна соглашения/документов и обновления в стиле WBS Kit). Предыдущий публичный релиз `v0.1.4` содержал установщик Windows, `.sig`, `latest.json`, универсальный APK (arm64 + armv7 + x86_64), отдельные arm64 и x86_64 APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties`.
+Текущая версия — **0.1.6** (стекло WBSGlass по формулам WBS Kit с отключением нативного Acrylic/Mica при включении, сборный анимированный логотип-конверт WBS, снег на фоне, письма с картинками на светлом листе, согласие с документами один раз, иконка приложения/трея/тоста следует выбранному логотипу, кнопка «Развернуть/Восстановить», трей с меню и настройками уведомлений/закрытия, автозапуск `--autostart` стартует свёрнутым в трей). Предыдущий публичный релиз `v0.1.5` содержал установщик Windows, `.sig`, `latest.json` и три Android APK 0.1.5; отдельной Android-сборки 0.1.6 нет. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties`.
 
 Публикуемые debug-APK — это собранный Tauri APK, из которого убраны отладочные символы нативных библиотек: каждая `lib/<abi>/libwbs_mail_desktop_lib.so` распаковывается, обрабатывается `llvm-strip --strip-debug` из NDK 27 (220 МБ → ~43 МБ на ABI), возвращается в APK без сжатия (`ZIP_STORED`), после чего APK заново выравнивается и подписывается:
 

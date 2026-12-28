@@ -1,6 +1,6 @@
 [package]
 name = "wbs-mail-desktop"
-version = "0.1.5"
+version = "0.1.6"
 description = "WBS Mail — настольный почтовый клиент WopBlockStudio"
 authors = ["WopBlockStudio"]
 edition = "2021"
@@ -20,6 +20,10 @@ serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
 # Outgoing attachments travel from the web view as base64 strings; decoded into raw bytes here.
 base64 = "0.22"
+# Remote pictures in HTML letters are fetched by the native side (rustls, no OS HTTP stack).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+# DNS resolution for the public-address check before a picture is fetched (same version as the crates).
+tokio = { version = "1", default-features = false, features = ["net"] }
 wbs-mail-domain = { path = "../../../crates/mail-domain" }
 wbs-mail-store = { path = "../../../crates/mail-store" }
 # The demo engine keeps secrets in memory; real accounts (Windows) enable the OS keychain below.
@@ -37,6 +41,10 @@ window-vibrancy = "0.8"
 wbs-mail-protocol = { path = "../../../crates/mail-protocol", features = ["keyring"] }
 # Auto-updates from GitHub Releases: signed NSIS updater packages (Windows desktop only).
 tauri-plugin-updater = "2"
+
+# Desktop: system tray icon (Android has no tray).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tauri = { version = "2.13.1", features = ["tray-icon"] }
 
 # Android: the engine talks to the Kotlin SecretStoreBridge through JNI. `ndk-context` is
 # initialized by tao with the JavaVM and application Context when the activity is created.

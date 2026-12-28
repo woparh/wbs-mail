@@ -969,3 +969,68 @@ fn not_found_operations_are_safe() {
     );
     assert!(!store.remove_pending_op(12345).expect("op"));
 }
+
+#[test]
+fn inline_image_attachments_are_listed_by_content_id() {
+    let store = Store::open_in_memory().expect("open");
+    seed_account(&store, "a", ProviderKind::Gmail, "a@gmail.com");
+    let inbox = store
+        .upsert_mailbox("a", "INBOX", FolderRole::Inbox)
+        .expect("inbox");
+    let mut msg = incoming(
+        1,
+        10,
+        "Письмо с логотипом",
+        "Магазин",
+        "shop@example.org",
+        1_700_000_100,
+        Some("Текст"),
+        MessageFlags::default(),
+        Some("<m@x>"),
+        None,
+        &[],
+    );
+    msg.parsed.attachments = vec![
+        ParsedAttachment {
+            filename: "logo.png".into(),
+            mime: "image/png".into(),
+            size_bytes: 4,
+            content_id: Some("logo@x".into()),
+            is_inline: true,
+            data: Some(vec![0x89, b'P', b'N', b'G']),
+        },
+        ParsedAttachment {
+            filename: "doc.pdf".into(),
+            mime: "application/pdf".into(),
+            size_bytes: 4,
+            content_id: None,
+            is_inline: false,
+            data: Some(vec![1, 2, 3, 4]),
+        },
+        ParsedAttachment {
+            filename: "photo.jpg".into(),
+            mime: "image/jpeg".into(),
+            size_bytes: 3,
+            content_id: None,
+            is_inline: false,
+            data: Some(vec![0xFF, 0xD8, 0xFF]),
+        },
+    ];
+    let out = store
+        .upsert_incoming_batch("a", &inbox.id, &[msg])
+        .expect("insert");
+    let rows = store
+        .list_inline_attachments(out[0].message_id)
+        .expect("inline attachments");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].content_id, "logo@x");
+    assert_eq!(rows[0].filename, "logo.png");
+    assert_eq!(rows[0].mime, "image/png");
+    assert_eq!(rows[0].data, vec![0x89, b'P', b'N', b'G']);
+    assert!(
+        store
+            .list_inline_attachments(999_999)
+            .expect("missing message")
+            .is_empty()
+    );
+}
