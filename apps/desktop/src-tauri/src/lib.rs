@@ -377,11 +377,44 @@ fn err_string<E: std::fmt::Display>(error: E) -> String {
 
 // ----- Real mailboxes: provider presets, connection test, account persistence, OAuth -----
 
+/// Built-in services expect app passwords without separators; people often paste Google's
+/// `abcd efgh ijkl mnop` form or copy invisible characters. Custom servers keep inner
+/// characters untouched because spaces may be meaningful there.
+fn normalize_app_password(raw: &str, provider: ProviderKind) -> String {
+    if provider == ProviderKind::Custom {
+        return raw.trim().to_string();
+    }
+    raw.chars()
+        .filter(|ch| {
+            !ch.is_whitespace()
+                && !matches!(
+                    ch,
+                    '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}'
+                )
+        })
+        .collect()
+}
+
 /// Turns protocol/network failures into concise Russian guidance without echoing secrets.
-fn friendly_connect_message(raw: &str, auth_kind: AuthKind) -> String {
+fn friendly_connect_message(raw: &str, auth_kind: AuthKind, provider: ProviderKind) -> String {
     let lower = raw.to_ascii_lowercase();
+    let gmail = provider == ProviderKind::Gmail;
     if lower.contains("oauth access token has expired") || lower.contains("refresh token") {
         return "Вход через браузер больше не действует. Удалите ящик в разделе «Почта» и войдите заново.".into();
+    }
+    if gmail && (lower.contains("imap access is disabled") || lower.contains("enable imap")) {
+        return "В Gmail отключён доступ по IMAP. Включите его: Gmail → Настройки → Пересылка и POP/IMAP → «Включить IMAP», затем попробуйте снова.".into();
+    }
+    if gmail && lower.contains("application-specific password") {
+        return "Gmail требует именно пароль приложения из 16 букв. Включите двухэтапную аутентификацию и создайте пароль приложения в настройках аккаунта Google.".into();
+    }
+    if gmail
+        && auth_kind == AuthKind::AppPassword
+        && (lower.contains("web browser")
+            || lower.contains("less secure")
+            || lower.contains("weblogin"))
+    {
+        return "Gmail не принимает обычный пароль. Включите двухэтапную аутентификацию, создайте пароль приложения из 16 букв и введите его вместо обычного пароля.".into();
     }
     if lower.contains("imap login failed")
         || lower.contains("authentication failed")
@@ -394,6 +427,9 @@ fn friendly_connect_message(raw: &str, auth_kind: AuthKind) -> String {
             AuthKind::OAuth2 => {
                 "Сервер не принял вход через браузер. Проверьте адрес ящика и доступ по IMAP."
                     .into()
+            }
+            AuthKind::AppPassword if gmail => {
+                "Gmail не принял логин или пароль. Проверьте, что введён пароль приложения из 16 букв (не обычный пароль), двухэтапная аутентификация включена, а доступ по IMAP разрешён в настройках Gmail.".into()
             }
             AuthKind::AppPassword => {
                 "Сервер не принял логин или пароль приложения. Проверьте пароль и доступ по IMAP."
@@ -502,6 +538,7 @@ async fn save_and_sync_account(
     secret: Secret,
 ) -> Result<ConnectOutcome, String> {
     let auth_kind = account.auth_kind;
+    let provider = account.provider;
     engine
         .add_account(&account, &secret)
         .map_err(|error| friendly_store_message(&error.to_string()))?;
@@ -523,7 +560,7 @@ async fn save_and_sync_account(
         }
         Err(SyncError::Auth(message)) | Err(SyncError::Unsupported(message)) => {
             let _ = engine.remove_account(&account.id);
-            Err(friendly_connect_message(&message, auth_kind))
+            Err(friendly_connect_message(&message, auth_kind, provider))
         }
         Err(error) => Ok(ConnectOutcome {
             report: SyncReport {
@@ -533,7 +570,7 @@ async fn save_and_sync_account(
             account,
             warning: Some(format!(
                 "Ящик подключён, но первая синхронизация не удалась: {}. Попробуйте «Синхронизировать» позже.",
-                friendly_connect_message(&error.to_string(), auth_kind)
+                friendly_connect_message(&error.to_string(), auth_kind, provider)
             )),
         }),
     }
@@ -1377,19 +1414,21 @@ async fn connect_account_password(
     {
         return Err(duplicate_account_error());
     }
-    let password = request.password.trim();
+    let password = normalize_app_password(&request.password, request.provider);
     if password.is_empty() {
         return Err(match request.provider {
             ProviderKind::Custom => "Введите пароль от почты.".to_string(),
             _ => "Введите пароль приложения.".to_string(),
         });
     }
-    let secret = Secret::new(password.to_string());
+    let secret = Secret::new(password);
     let mailboxes = engine
         .backend()
         .list_mailboxes(&account, &secret)
         .await
-        .map_err(|error| friendly_connect_message(&error.to_string(), AuthKind::AppPassword))?;
+        .map_err(|error| {
+            friendly_connect_message(&error.to_string(), AuthKind::AppPassword, request.provider)
+        })?;
     if mailboxes.is_empty() {
         return Err(
             "Сервер не вернул ни одной почтовой папки. Проверьте настройки IMAP.".to_string(),
@@ -1784,37 +1823,119 @@ mod tests {
     fn friendly_connect_message_localizes_common_failures() {
         assert!(friendly_connect_message(
             "protocol error: authentication failed: IMAP login failed: invalid credentials",
-            AuthKind::AppPassword
+            AuthKind::AppPassword,
+            ProviderKind::Gmail
         )
         .contains("пароль приложения"));
         assert!(friendly_connect_message(
             "authentication failed: OAuth access token has expired; sign in again",
-            AuthKind::OAuth2
+            AuthKind::OAuth2,
+            ProviderKind::Gmail
         )
         .contains("больше не действует"));
         assert!(friendly_connect_message(
             "network error: IMAP connect to imap.test:993 timed out",
-            AuthKind::AppPassword
+            AuthKind::AppPassword,
+            ProviderKind::Gmail
         )
         .contains("не ответил вовремя"));
         assert!(friendly_connect_message(
             "TLS handshake failed: invalid peer certificate",
-            AuthKind::AppPassword
+            AuthKind::AppPassword,
+            ProviderKind::Gmail
         )
         .contains("TLS"));
         assert!(friendly_connect_message(
             "No such host is known. (os error 11001)",
-            AuthKind::AppPassword
+            AuthKind::AppPassword,
+            ProviderKind::Gmail
         )
         .contains("найти сервер"));
         assert!(friendly_connect_message(
             "No connection could be made because the target machine actively refused it.",
-            AuthKind::AppPassword
+            AuthKind::AppPassword,
+            ProviderKind::Gmail
         )
         .contains("отклонил подключение"));
-        assert!(
-            friendly_connect_message("unexpected wire failure", AuthKind::AppPassword)
-                .contains("unexpected wire failure")
+        assert!(friendly_connect_message(
+            "unexpected wire failure",
+            AuthKind::AppPassword,
+            ProviderKind::Gmail
+        )
+        .contains("unexpected wire failure"));
+    }
+
+    #[test]
+    fn gmail_auth_failures_explain_app_password_and_imap() {
+        let invalid = friendly_connect_message(
+            "protocol error: authentication failed: IMAP login failed: no response: [AUTHENTICATIONFAILED] Invalid credentials (Failure)",
+            AuthKind::AppPassword,
+            ProviderKind::Gmail,
+        );
+        assert!(invalid.contains("16 букв"), "{invalid}");
+        assert!(invalid.contains("пароль приложения"), "{invalid}");
+        assert!(invalid.contains("IMAP"), "{invalid}");
+
+        let disabled = friendly_connect_message(
+            "protocol error: authentication failed: IMAP login failed: no response: [ALERT] IMAP access is disabled for this account",
+            AuthKind::AppPassword,
+            ProviderKind::Gmail,
+        );
+        assert!(disabled.contains("отключён доступ по IMAP"), "{disabled}");
+        assert!(disabled.contains("Включить IMAP"), "{disabled}");
+
+        let app_specific = friendly_connect_message(
+            "protocol error: authentication failed: IMAP login failed: no response: [ALERT] Application-specific password required",
+            AuthKind::AppPassword,
+            ProviderKind::Gmail,
+        );
+        assert!(app_specific.contains("16 букв"), "{app_specific}");
+        assert!(app_specific.contains("двухэтапную"), "{app_specific}");
+
+        let regular = friendly_connect_message(
+            "protocol error: authentication failed: IMAP login failed: no response: Please log in with your web browser and then try again",
+            AuthKind::AppPassword,
+            ProviderKind::Gmail,
+        );
+        assert!(regular.contains("обычный пароль"), "{regular}");
+        assert!(regular.contains("16 букв"), "{regular}");
+
+        // Other providers keep the generic wording without Gmail-specific advice.
+        let other = friendly_connect_message(
+            "protocol error: authentication failed: IMAP login failed: invalid credentials",
+            AuthKind::AppPassword,
+            ProviderKind::Yandex,
+        );
+        assert!(other.contains("пароль приложения"), "{other}");
+        assert!(!other.contains("16 букв"), "{other}");
+        assert!(!other.contains("Gmail"), "{other}");
+    }
+
+    #[test]
+    fn normalize_app_password_strips_spaces_and_invisible_characters_for_presets() {
+        assert_eq!(
+            normalize_app_password("abcd efgh ijkl mnop", ProviderKind::Gmail),
+            "abcdefghijklmnop"
+        );
+        assert_eq!(
+            normalize_app_password(
+                "  ab\u{00A0}cd\u{200B}efgh\u{FEFF}ijkl\u{200B}mnop\n",
+                ProviderKind::Gmail
+            ),
+            "abcdefghijklmnop"
+        );
+        assert_eq!(
+            normalize_app_password(" pass word ", ProviderKind::Yandex),
+            "password"
+        );
+        // Spaces can be meaningful for custom servers, so only the ends are trimmed.
+        assert_eq!(
+            normalize_app_password("  pa ss word  ", ProviderKind::Custom),
+            "pa ss word"
+        );
+        assert_eq!(
+            normalize_app_password(" \u{200B}  ", ProviderKind::Gmail),
+            ""
         );
     }
 

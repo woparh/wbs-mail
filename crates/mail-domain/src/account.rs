@@ -338,7 +338,7 @@ static PRESETS: LazyLock<Vec<ProviderPreset>> = LazyLock::new(|| {
             auth_modes: vec![AuthKind::OAuth2, AuthKind::AppPassword],
             imap_login_full_email: true,
             smtp_login_full_email: true,
-            notes_ru: "Gmail принимает OAuth 2.0 (нужен зарегистрированный клиент Google) или пароль приложения при включённой двухэтапной аутентификации. Обычный пароль Google для IMAP/SMTP не подходит.".to_string(),
+            notes_ru: "Gmail принимает OAuth 2.0 (нужен зарегистрированный клиент Google) или пароль приложения из 16 букв при включённой двухэтапной аутентификации. Включите IMAP: Gmail → Настройки → Пересылка и POP/IMAP. Обычный пароль Google не подходит; пробелы в пароле приложения можно не убирать.".to_string(),
             oauth_provider: Some(OAuthProviderKind::Google),
         },
         ProviderPreset {

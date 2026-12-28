@@ -59,6 +59,15 @@ function preferredAuthMode(preset: ProviderPreset): AuthKind {
   return preset.auth_modes[0] ?? "app_password";
 }
 
+/**
+ * Built-in services expect an app password without separators (Google prints it as
+ * `abcd efgh ijkl mnop`). Custom servers may use spaces inside passwords, so only trim there.
+ */
+function normalizeAppPassword(value: string, provider: ProviderKind): string {
+  if (provider === "custom") return value.trim();
+  return value.replace(/[\s\u200B-\u200D\u2060\uFEFF]/g, "");
+}
+
 export function ConnectWizard({
   supported,
   supportNote,
@@ -98,6 +107,12 @@ export function ConnectWizard({
     () => presets?.find((item) => item.kind === provider) ?? null,
     [presets, provider],
   );
+  const normalizedPassword = normalizeAppPassword(password, provider);
+  const gmailPasswordWarning =
+    provider === "gmail" &&
+    authMode === "app_password" &&
+    normalizedPassword.length > 0 &&
+    !/^[A-Za-z]{16}$/.test(normalizedPassword);
 
   useEffect(() => {
     if (!supported) return;
@@ -223,7 +238,7 @@ export function ConnectWizard({
       setStep("provider");
       return;
     }
-    const pass = password.trim();
+    const pass = normalizeAppPassword(password, provider);
     if (!pass) {
       setError(provider === "custom" ? "Введите пароль от почты." : "Введите пароль приложения.");
       passwordRef.current?.focus();
@@ -640,7 +655,9 @@ export function ConnectWizard({
                         placeholder={
                           provider === "custom"
                             ? "Пароль"
-                            : "Пароль приложения из настроек сервиса"
+                            : provider === "gmail"
+                              ? "16 букв пароля приложения (пробелы не важны)"
+                              : "Пароль приложения из настроек сервиса"
                         }
                         autoComplete="off"
                         spellCheck={false}
@@ -742,6 +759,17 @@ export function ConnectWizard({
                       <Icon name="info" size={15} />
                       <p>{preset.notes_ru}</p>
                     </div>
+
+                    {gmailPasswordWarning && (
+                      <div className="connect-note warn" role="note">
+                        <Icon name="alert" size={15} />
+                        <p>
+                          Пароль приложения Gmail состоит из 16 букв. Обычный пароль или пароль
+                          другой длины Gmail не примет: включите двухэтапную аутентификацию и
+                          создайте пароль приложения в настройках аккаунта Google.
+                        </p>
+                      </div>
+                    )}
                   </>
                 ) : isAndroid ? (
                   <div className="connect-note warn" role="note">
