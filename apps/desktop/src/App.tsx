@@ -1032,6 +1032,9 @@ export default function App() {
       if (messages.length === 0) return;
       let ok = 0;
       let failed = 0;
+      let trashed = 0;
+      let deleted = 0;
+      const moved = new Set<number>();
       for (const message of messages) {
         try {
           if (action === "read") {
@@ -1040,21 +1043,29 @@ export default function App() {
             await api.setSeen(message.id, message.mailbox_id, false);
           } else if (action === "archive") {
             await api.archive(message.id, message.mailbox_id);
+            moved.add(message.id);
           } else {
             const permanent = role === "trash" || message.mailbox_role === "trash";
-            if (permanent) await api.deleteForever(message.id, message.mailbox_id);
-            else await api.trash(message.id, message.mailbox_id);
+            if (permanent) {
+              await api.deleteForever(message.id, message.mailbox_id);
+              deleted += 1;
+            } else {
+              await api.trash(message.id, message.mailbox_id);
+              trashed += 1;
+            }
+            moved.add(message.id);
           }
           ok += 1;
         } catch {
           failed += 1;
         }
       }
-      const picked = new Set(messages.map((message) => message.id));
+      // Archive/trash (from any folder) remove the letter from the current list, so an open
+      // Reader on that letter must be closed too — otherwise its buttons act on a stale mailbox.
       if (
-        (action === "archive" || (action === "trash" && role === "trash")) &&
+        (action === "archive" || action === "trash") &&
         selectedRef.current &&
-        picked.has(selectedRef.current.id)
+        moved.has(selectedRef.current.id)
       ) {
         clearSelection();
       }
@@ -1066,9 +1077,11 @@ export default function App() {
             ? `Отмечено непрочитанным: ${ok} ${noun(ok)}`
             : action === "archive"
               ? `Перемещено в архив: ${ok} ${noun(ok)}`
-              : role === "trash"
-                ? `Удалено навсегда: ${ok} ${noun(ok)}`
-                : `Перемещено в корзину: ${ok} ${noun(ok)}`;
+              : deleted > 0 && trashed > 0
+                ? `Удалено навсегда: ${deleted}, перемещено в корзину: ${trashed}`
+                : deleted > 0
+                  ? `Удалено навсегда: ${deleted} ${noun(deleted)}`
+                  : `Перемещено в корзину: ${trashed} ${noun(trashed)}`;
       if (failed > 0) {
         notify(
           "err",

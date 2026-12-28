@@ -398,14 +398,13 @@
 .list-title-row.selecting .list-count {
   display: none;
 }
-/* На узких окнах и телефоне подпись «Цепочки» не помещается рядом с «Выбрать»: остаётся иконка. */
-@media (max-width: 1500px) {
-  .chip-toggle .chip-label {
-    display: none;
-  }
-  .chip-toggle {
-    padding: 0 8px;
-  }
+/* Колонка списка ограничена ~420px на всех ширинах, поэтому с кнопкой «Выбрать» подпись
+   «Цепочки» не помещается никогда — переключатель остаётся иконкой с aria-label и title. */
+.chip-toggle .chip-label {
+  display: none;
+}
+.chip-toggle {
+  padding: 0 8px;
 }
 @media (max-width: 780px) {
   .list-title-row .list-count {
@@ -433,9 +432,6 @@
 .msg.picked {
   background: color-mix(in srgb, var(--accent-2) 15%, transparent);
   border-color: color-mix(in srgb, var(--accent-1) 36%, transparent);
-}
-.msg.selecting {
-  cursor: default;
 }
 .bulk-bar {
   display: flex;
@@ -486,6 +482,10 @@
 .bulk-actions .btn.bulk-danger {
   color: #ffb3bb;
   border-color: color-mix(in srgb, #ff5d6c 34%, transparent);
+}
+:root[data-theme="light"] .bulk-actions .btn.bulk-danger {
+  color: #b42318;
+  border-color: color-mix(in srgb, #e23e56 36%, transparent);
 }
 .bulk-busy {
   display: inline-flex;

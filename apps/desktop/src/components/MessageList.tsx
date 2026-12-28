@@ -281,6 +281,7 @@ export function MessageList({
               className={`chip-toggle ${collapseThreads ? "on" : ""}`}
               onClick={onToggleCollapse}
               aria-pressed={collapseThreads}
+              aria-label="Сворачивать письма в беседы"
               title="Сворачивать письма в беседы"
             >
               <Icon name="layers" size={14} />
@@ -437,7 +438,12 @@ export function MessageList({
         </div>
       )}
 
-      <div className="list-scroll" role="listbox" aria-label={roleLabel(role)}>
+      <div
+        className="list-scroll"
+        role="listbox"
+        aria-label={roleLabel(role)}
+        aria-multiselectable={selecting || undefined}
+      >
         {loading && !page && <ListSkeleton />}
 
         {!loading && page && items.length === 0 && (
@@ -481,6 +487,8 @@ export function MessageList({
               tabIndex={0}
               onClick={activate}
               onKeyDown={(event) => {
+                // Enter/Space on a nested button (the star) belongs to that button, not the row.
+                if (event.target !== event.currentTarget) return;
                 if (selecting && (event.key === "Enter" || event.key === " ")) {
                   event.preventDefault();
                   togglePick(message.id);
@@ -490,12 +498,7 @@ export function MessageList({
               }}
             >
               {selecting && (
-                <span
-                  className={`msg-check${isPicked ? " on" : ""}`}
-                  role="checkbox"
-                  aria-checked={isPicked}
-                  aria-label={isPicked ? "Снять выбор с письма" : "Выбрать письмо"}
-                >
+                <span className={`msg-check${isPicked ? " on" : ""}`} aria-hidden="true">
                   {isPicked && <Icon name="check" size={13} strokeWidth={2.6} />}
                 </span>
               )}
