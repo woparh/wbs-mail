@@ -1,45 +1,102 @@
-# WBS Mail
+<p align="center">
+  <img src="docs/icon.png" width="96" alt="WBS Mail">
+</p>
 
-[Русский](README.md) · **English**
+<h1 align="center">WBS Mail</h1>
 
-**All your mailboxes in one window.** Gmail, Yandex Mail, VK Mail, Outlook, iCloud, Yahoo and your own IMAP/SMTP server — in a single feed with search, conversations, attachments and notifications. Calm dark glass in the WBS colours, plus a light theme when you prefer it brighter.
+<p align="center">
+  <b>All your mailboxes — in one calm window.</b><br>
+  One feed, search, threads, attachments and notifications — on Windows and Android.<br>
+  <sub>A <a href="https://wopblockstudio.ru">WopBlockStudio</a> (WBS) product · version 0.1.5</sub>
+</p>
 
-A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **0.1.4** · Windows 10/11 x64 · Android 8+ · open source
+<p align="center">
+  <a href="README.md">Русский</a> · <b>English</b>
+</p>
 
-[![Download for Windows](https://img.shields.io/badge/download-Windows-7655c6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/woparh/wbs-mail/releases/latest)
-[![Android APK](https://img.shields.io/badge/APK-Android-22d3ee?style=for-the-badge&logo=android&logoColor=0a0e1e)](https://github.com/woparh/wbs-mail/releases/latest)
-[![MIT License](https://img.shields.io/badge/license-MIT-b29aff?style=for-the-badge&logo=opensourceinitiative&logoColor=0a0e1e)](LICENSE)
-[![GitHub](https://img.shields.io/badge/GitHub-woparh%2Fwbs--mail-0a0e1e?style=for-the-badge&logo=github&logoColor=white)](https://github.com/woparh/wbs-mail)
+<p align="center">
+  <a href="https://github.com/woparh/wbs-mail/releases/latest"><img alt="Download WBS Mail" src="https://img.shields.io/badge/download-WBS%20Mail-7655c6?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="#installation"><img alt="Android APK" src="https://img.shields.io/badge/Android-APK%208%2B-22d3ee?style=for-the-badge&logo=android&logoColor=0a0e1e"></a>
+  <a href="#license"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-b29aff?style=for-the-badge&logo=opensourceinitiative&logoColor=0a0e1e"></a>
+</p>
 
-> [!IMPORTANT]
-> **WBS Mail is an early public release.** On Windows you can connect real mailboxes and use the app every day. On Android real mailboxes work too — Gmail, Yandex Mail, VK Mail, iCloud, Yahoo and your own server via an app password; browser OAuth sign-in is not supported on phones yet.
-> The demo mode is gone: WBS Mail works only with your real mail.
-
----
+<p align="center">
+  <img src="docs/hero.webp" alt="WBS Mail: mail feed with provider logos, appearance settings and what's new" width="100%">
+</p>
 
 ## Screenshots
 
-| Welcome screen | Connect mail | Light theme |
-|-|-|-|
-| ![Welcome screen](docs/screens/01-welcome.webp) | ![Connect mail](docs/screens/06-connect.webp) | ![Light theme](docs/screens/07-light.webp) |
+| **Feed and reading** — mail from different accounts with provider logos | **Connect mail** — the wizard with Gmail, Yandex Mail, VK Mail, Outlook, iCloud and Yahoo logos |
+|:---:|:---:|
+| ![Feed and reading](docs/screens/01-mail-overview.webp) | ![Connect mail](docs/screens/02-connect-mail.webp) |
 
----
+| **Settings and appearance** — theme, seven accents and six logo variants | **What's new** — releases in plain language, no technical jargon |
+|:---:|:---:|
+| ![Settings and appearance](docs/screens/03-settings.webp) | ![What's new](docs/screens/04-whats-new.webp) |
+
+| **About** — version, components and updates | **Light theme** — the same feed and reading view |
+|:---:|:---:|
+| ![About](docs/screens/05-about.webp) | ![Light theme](docs/screens/06-light-theme.webp) |
 
 ## What it does
 
-- **One feed for every mailbox:** Gmail, Yandex Mail, VK Mail / Mail.ru, Outlook / Microsoft 365, iCloud Mail, Yahoo Mail and a custom IMAP/SMTP server.
-- **Careful sign-in:** app passwords are checked before saving; on Windows OAuth browser sign-in is available for providers where it is configured, while Android uses app passwords for now. Passwords and tokens live in Windows Credential Manager, and on Android in the **Android Keystore** (an AES-256-GCM key never leaves the device; only the encrypted blob is kept in app preferences), never in the mail database.
-- **Reading:** folders, conversations, All / Unread / Flagged filters, local search, clean HTML in a sandboxed frame without scripts, external images blocked, attachments saved in one click.
-- **Writing:** new letters and replies, attachments up to 25 MB each and 50 MB total, drag-and-drop from Explorer on Windows. If the server is offline, the message waits in Outbox and is sent when the connection returns.
-- **Notifications and startup:** native Windows notifications with sender, subject and preview; click opens the letter in WBS Mail. Optional launch at Windows sign-in. On Android mail refreshes on its own — at launch, when the app returns to the foreground and once a minute while it is open; a sync button sits in the bottom bar.
-- **Looks:** dark and light themes, real Windows acrylic glass, seven accents (Amethyst by default, Coral, Ice, Pistachio, Amber, Fuchsia, Steel) and the WBS ANS-Regular typeface.
-- **Updates:** on Windows the app checks GitHub Releases, shows the changes, downloads a signed installer and updates in place while keeping mailboxes, mail and settings. After an update it shows a one-time welcome dialog with the highlights.
-- **Privacy:** no ads, analytics or telemetry. Mail travels only between your device and your mail server over TLS/STARTTLS; on Android secrets are additionally encrypted with an Android Keystore key. Signed updates are verified before installation.
-- **Clear first-run consent:** on the first launch WBS Mail shows a WBS Kit-style panel once — four plain-language points on privacy and license, the full terms and an “Accept and continue” button.
+### One feed for every mailbox
 
-Full documents: [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md), [LICENSE](LICENSE), [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), [SECURITY.md](SECURITY.md). The in-app documents are in Russian, matching the interface.
+Gmail, Yandex Mail, VK Mail / Mail.ru, Outlook / Microsoft 365, iCloud Mail, Yahoo Mail and your own IMAP/SMTP server — in a single feed with search and threads.
 
----
+- **App-password sign-in** — the login is checked before saving, so a wrong password never reaches the database. On Windows, browser sign-in is available for providers with OAuth configured.
+- **Connect wizard** — Gmail, Yandex Mail, VK Mail / Mail.ru, iCloud and Yahoo have a button that opens the provider's official page for creating an app password, plus a short hint about what to choose. Passwords can be pasted as they are: spaces and invisible characters are stripped, Apple password dashes are kept, while on a custom IMAP/SMTP server spaces inside a password stay as typed.
+- **Clear sign-in errors** — for Yandex, Mail.ru/VK, iCloud, Yahoo and custom servers the hint explains exactly what to fix. Outlook and Microsoft 365 require browser sign-in and are not available yet without a configured OAuth client.
+- **Folders and filters** — All / Unread / Flagged, archive, junk, trash, threads and search across the local cache.
+- **Secrets never in the mail database** — passwords and tokens live in Windows Credential Manager, and on Android in the Android Keystore (an AES-256-GCM key never leaves the device). Removing an account wipes them together with its local cache.
+
+### Reading and order
+
+A letter opens to the right of the list; unread mail is marked as read automatically.
+
+- **Safe HTML** — letters are sanitised and shown in a sandboxed frame without scripts; external images are not loaded.
+- **Message actions** — flag, read/unread, archive, junk, trash and permanent delete from the letter or the list.
+- **Attachments** — shown in the letter and saved in one click.
+
+### Writing and attachments
+
+New letters and replies let you pick the sending account.
+
+- **Recipients** — several addresses, copy, subject and body.
+- **Attachments** — up to 25 MB per file and 50 MB total; on Windows you can drag files straight from Explorer into the window.
+- **Outbox queue** — if the server is offline, the message waits in Outbox and is sent automatically when the connection returns.
+- **Sent** — a sent letter is saved to your account's Sent folder.
+
+### Notifications and startup
+
+- **Windows** — a native notification for new mail with sender, subject and preview; click opens the letter in WBS Mail.
+- **Android** — mail refreshes on its own: at launch, when the app returns to the foreground and once a minute while it is open; a sync button sits in the bottom bar.
+- **Startup** — in "Settings → Startup" you can enable launch at Windows sign-in.
+
+### Looks
+
+The shell and the full-page What's new, Settings and About screens follow the WBS Kit style.
+
+- **Themes** — dark and light; on Windows real background blur (liquid glass) with soft edges.
+- **Accents** — seven palettes: **Coral** (default), Amethyst, Ice, Pistachio, Amber, Fuchsia and Steel.
+- **Logo** — a wide envelope with WBS letters and a violet S; six variants are available in Settings: Coral, Ink, White, Blue, Space and Amethyst.
+- **Provider logos** — Gmail, Yandex Mail, VK Mail, Outlook, iCloud, Yahoo and WBS Mail for custom IMAP/SMTP accounts — in the message list, the open letter, account cards and the connect wizard.
+- **Settings stick** — theme, accent, logo and accepted documents survive a restart. Settings are searchable, and the typeface is the WBS ANS-Regular.
+
+### Updates
+
+- **Windows** — WBS Mail checks [GitHub Releases](https://github.com/woparh/wbs-mail/releases/latest) itself, shows the changes, downloads the signed installer, verifies its signature and updates in place. Mailboxes, mail and settings stay where they are.
+- **No extra clutter** — the strip above the mail appears only when a new version is actually available. The update window shows downloading, signature verification and installation.
+- **After an update** — a one-time dialog shows the highlights of the new version.
+- **Manually** — "Settings → About" or the button in the What's new window. More in [docs/UPDATES.md](docs/UPDATES.md).
+
+### Privacy and security
+
+- **No ads, no tracking** — no analytics, telemetry or advertising. Mail travels only between your device and your mail server.
+- **Protected connection** — mail servers are reached over TLS/STARTTLS only; on Android, passwords are additionally encrypted with an Android Keystore key.
+- **Signed updates** — the digital signature is verified before installation.
+- **Documents in plain sight** — the privacy policy, user agreement, licence and third-party notices can be read in the app and live in the repository: [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md), [LICENSE](LICENSE), [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+- **First-run consent** — on first launch WBS Mail shows a WBS Kit-style panel once: short notes on privacy and licence, the full terms and an "Accept and continue" button.
 
 ## Installation
 
@@ -47,52 +104,69 @@ Ready builds are on the [Releases](https://github.com/woparh/wbs-mail/releases/l
 
 | file | what it is |
 |---|---|
-| `WBS-Mail-0.1.4-x64-setup.exe` | Windows 10/11 x64 WBS-style setup wizard — choice of install folder, desktop and Start menu shortcuts, license, progress (uninstall via Apps) |
-| `wbs-mail-0.1.4-universal-debug.apk` | Android phones and tablets: arm64-v8a + armeabi-v7a (32-bit ARM) + x86_64. Use this if you are not sure about your phone's architecture |
-| `wbs-mail-0.1.4-arm64-v8a-debug.apk` | Android arm64 — most modern phones (smaller than the universal build) |
-| `wbs-mail-0.1.4-x86_64-debug.apk` | Android emulator and x86_64 devices only — not for phones |
+| `WBS-Mail-0.1.5-x64-setup.exe` | Windows 10/11 x64: WBS-style setup wizard — install folder, desktop and Start menu shortcuts, licence, progress; uninstall via Apps |
+| `wbs-mail-0.1.5-universal-debug.apk` | Android phones and tablets: arm64-v8a + armeabi-v7a (32-bit ARM) + x86_64. Use this if you are not sure about your phone's architecture |
+| `wbs-mail-0.1.5-arm64-v8a-debug.apk` | Android arm64 — most modern phones (smaller than the universal build) |
+| `wbs-mail-0.1.5-x86_64-debug.apk` | Android emulator and x86_64 devices only — not for phones |
 | `latest.json`, `*.sig` | Windows auto-update files downloaded by the app itself |
 
-If Android says the app is incompatible with your phone, the APK architecture does not match: install `wbs-mail-0.1.4-universal-debug.apk` (all architectures: arm64, 32-bit ARM and x86_64) or `arm64-v8a` for a modern phone; the separate `x86_64` build is for the emulator only. The APKs are aligned for 16 KB memory pages (Android 15/16).
+**Requirements:** Windows 10/11 x64 with WebView2 (already included in Windows 11) or Android 8+.
 
-On first launch accept the terms (license, privacy policy and user agreement), then choose a mail provider, enter your address and an app password — WBS Mail verifies the login and shows your mail in one feed. For Gmail, Yandex Mail, VK Mail / Mail.ru, iCloud and Yahoo the wizard has a button that opens the provider's official page for creating an app password, plus a short hint about what to choose. App passwords can be pasted as they are: for built-in services WBS Mail strips spaces and invisible characters, while Apple password dashes are kept; on a custom IMAP/SMTP server spaces inside a password stay as typed. For Yandex, enable IMAP and note that a new app password starts working in 2–3 hours; for Mail.ru/VK, link a phone and create an external-app password with full mail access; Outlook and Microsoft 365 require browser sign-in and are not available yet without a configured OAuth client. On Android the official-page buttons work too, while browser sign-in is not supported on phones yet.
+If Android says the app is incompatible with your phone, the APK architecture does not match: install `wbs-mail-0.1.5-universal-debug.apk` (all architectures: arm64, 32-bit ARM and x86_64) or `arm64-v8a` for a modern phone; the separate `x86_64` build is for the emulator only. The APKs are aligned for 16 KB memory pages (Android 15/16).
 
----
+On first launch accept the terms (licence, privacy policy and user agreement), then choose a mail provider, enter your address and an app password — WBS Mail verifies the login and shows your mail in one feed. For Yandex, enable IMAP and note that a new app password starts working in 2–3 hours; for Mail.ru/VK, link a phone and create an external-app password with full mail access; Outlook and Microsoft 365 require browser sign-in and are not available yet without a configured OAuth client. On Android the official-page button works too, while browser sign-in is not supported on phones yet.
 
 ## Building from source
 
-You need Rust 1.98+, Node.js 26+ and npm; for Android also JDK 21 and the Android SDK/NDK. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (in Russian) for details.
+You need Rust 1.98+, Node.js 26+ and npm; for Android also JDK 21 and the Android SDK/NDK. WebView2 is also required on Windows. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (in Russian) for details.
 
 ```powershell
 cd apps\desktop
 npm install
 npm run tauri dev        # run the window with hot reload
-npm run tauri build      # NSIS payload → src-tauri\target\release\bundle\nsis
-node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.4-x64-setup.exe
+npm run tauri build -- --bundles nsis   # NSIS payload → src-tauri\target\release\bundle\nsis
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.5-x64-setup.exe
 ```
 
-The WBS Kit-style Windows setup wizard (WPF) wraps the NSIS payload: `apps/desktop/installer/build-installer.mjs` compiles the shell, appends the payload and, when `TAURI_SIGNING_PRIVATE_KEY` is set (key path or base64), signs the outer exe. The signature in `latest.json` must belong to this outer wizard.
+The WBS Kit-style Windows setup wizard (WPF) wraps the NSIS payload: `apps/desktop/installer/build-installer.mjs` compiles the shell, appends the NSIS payload and, when `TAURI_SIGNING_PRIVATE_KEY` is set (key path or base64), signs the outer exe. The signature in `latest.json` must belong to this outer wizard.
 
 Engine tests: `cargo test --workspace` in the repository root.
 
----
+## What's in the repository
 
-## Feedback
+> [!NOTE]
+> **Here live the source code and documents.** WBS Mail is an open project: the engine, the app and the setup wizard are in this repository. Ready builds, the installer and APKs are on [Releases](https://github.com/woparh/wbs-mail/releases/latest).
 
-WBS Mail is an early public release. If something goes wrong, please tell us — we read everything.
+- [apps/desktop](apps/desktop) — the WBS Mail app: Rust/Tauri shell and React interface
+- [crates](crates) — the engine: mail and mailbox model, local SQLite store, IMAP/SMTP/MIME, sync and a developer CLI
+- [apps/desktop/installer](apps/desktop/installer) — the WBS-style Windows setup wizard: WPF shell built around NSIS
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DESIGN.md](docs/DESIGN.md) — how the engine and the look are built (in Russian)
+- [CHANGELOG.md](CHANGELOG.md) — what changed from version to version (in Russian)
+- [docs/UPDATES.md](docs/UPDATES.md) — how auto-update works and how a version is released (in Russian)
+- [docs/screens](docs/screens) — app screenshots
+- [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md), [LICENSE](LICENSE), [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) — app documents
+- [SECURITY.md](SECURITY.md) — how to report a vulnerability
 
-- **Bugs and ideas:** [GitHub Issues](https://github.com/woparh/wbs-mail/issues)
-- **Telegram:** [@woparh_official](https://t.me/woparh_official)
-- **Discord:** [discord.gg/woparh](https://discord.gg/woparh)
-- **VK:** [vk.com/woparh_official](https://vk.com/woparh_official)
-- **YouTube:** [@woparh](https://www.youtube.com/@woparh)
+## Updates and releases
 
-Please never attach passwords, sign-in codes or private letters to a public report.
+Ready builds and the list of changes are on the [Releases](https://github.com/woparh/wbs-mail/releases/latest) page; version history is in [CHANGELOG.md](CHANGELOG.md). How auto-update works and how a version is released is described in [docs/UPDATES.md](docs/UPDATES.md).
 
----
+## Status and feedback
+
+WBS Mail is an early public release: the main mail scenarios are ready, but small rough edges are still possible. If something goes wrong, please tell us — we read everything.
+
+- **Found a bug or have a suggestion** — [GitHub Issues](https://github.com/woparh/wbs-mail/issues) (best with your version from "About" and what you were doing)
+- **Telegram** — [@woparh_official](https://t.me/woparh_official)
+- **Channel chat** — [@wopblockstudio_chat](https://t.me/wopblockstudio_chat)
+- **YouTube** — [@woparh](https://www.youtube.com/@woparh)
+
+> [!TIP]
+> What helps in a report: what you clicked, what you expected, what actually happened, the app and Windows/Android version, a screenshot or a short video. Please never attach passwords, sign-in codes or private letters.
 
 ## License
 
-The source code is available under the [MIT License](LICENSE). The **WBS Mail** name, the postmark logo, icons and the **ANS-Regular** font are WopBlockStudio brand assets and are not covered by the MIT License — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+The code is distributed under the [MIT License](LICENSE). The **WBS Mail** name, the envelope logo, icons and the **ANS-Regular** font are WopBlockStudio brand assets and are not covered by the MIT License — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-© 2026 WopBlockStudio (WBS) · https://wopblockstudio.ru
+<p align="center">
+  <sub>© 2026 WopBlockStudio (WBS) · <a href="https://wopblockstudio.ru">wopblockstudio.ru</a></sub>
+</p>

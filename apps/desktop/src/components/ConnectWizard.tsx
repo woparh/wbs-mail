@@ -10,6 +10,7 @@ import {
 import { api, errorText } from "../api";
 import { Icon } from "../icons";
 import { isAndroid, openExternalUrl, secretStoreLabel } from "../platform";
+import { ProviderLogo } from "./ProviderLogo";
 import type {
   AuthKind,
   ConnectionSecurity,
@@ -100,16 +101,6 @@ const PROVIDER_GUIDES: Record<ProviderKind, ProviderGuide> = {
   custom: {
     placeholder: "Пароль или пароль приложения",
   },
-};
-
-const PROVIDER_MARKS: Record<ProviderKind, string> = {
-  gmail: "G",
-  yandex: "Я",
-  vk_mail: "VK",
-  outlook: "O",
-  icloud: "iC",
-  yahoo: "Y!",
-  custom: "@",
 };
 
 function parsePort(value: string): number | null {
@@ -618,7 +609,9 @@ export function ConnectWizard({
                         onClick={() => chooseProvider(item.kind)}
                         aria-pressed={active}
                       >
-                        <span className="provider-badge">{PROVIDER_MARKS[item.kind]}</span>
+                        <span className="provider-badge">
+                          <ProviderLogo provider={item.kind} size={22} />
+                        </span>
                         <span className="provider-text">
                           <span className="provider-name">{item.label}</span>
                           <span className="provider-domain">
@@ -686,8 +679,8 @@ export function ConnectWizard({
           ) : step === "auth" ? (
             <>
               <div className="connect-summary">
-                <span className="provider-badge" style={providerStyle}>
-                  {PROVIDER_MARKS[provider]}
+                <span className="provider-badge" style={providerStyle} aria-hidden="true">
+                  <ProviderLogo provider={provider} size={22} />
                 </span>
                 <span className="connect-summary-text">
                   <strong>{preset.label}</strong>

@@ -39,18 +39,6 @@ export function plural(n: number, one: string, few: string, many: string): strin
   return many;
 }
 
-export function initials(name: string, email: string): string {
-  const source = name.trim() || email.split("@")[0] || "?";
-  const words = source
-    .replace(/[._-]+/g, " ")
-    .split(/\s+/)
-    .filter(Boolean);
-  if (words.length >= 2) {
-    return (words[0][0] + words[1][0]).toUpperCase();
-  }
-  return source.slice(0, 2).toUpperCase();
-}
-
 const MONTHS_SHORT = [
   "янв",
   "фев",

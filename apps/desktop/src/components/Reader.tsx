@@ -6,10 +6,10 @@ import {
   displaySenderName,
   formatBytes,
   formatFullDate,
-  initials,
   providerLabel,
 } from "../format";
 import { EmailFrame } from "./EmailFrame";
+import { ProviderLogo } from "./ProviderLogo";
 
 interface ReaderProps {
   detail: MessageDetail | null;
@@ -165,7 +165,7 @@ export function Reader({
 
         <div className="sender-block">
           <span className="sender-avatar" style={providerStyle} aria-hidden="true">
-            {initials(senderName, s.from.email)}
+            <ProviderLogo provider={s.provider} size={24} />
           </span>
           <div className="sender-main">
             <div className="sender-line">

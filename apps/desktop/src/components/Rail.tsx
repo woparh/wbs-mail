@@ -1,90 +1,88 @@
 import type { FolderRole } from "../types";
-import { NAV_ROLES } from "../types";
-import type { ThemeMode } from "../themes";
-import { Icon, type IconName, LogoMark } from "../icons";
+import { Icon, LogoMark, type IconName } from "../icons";
+import { DEFAULT_LOGO, type LogoVariant } from "../logo";
 import { roleLabel } from "../format";
 
-const ROLE_ICONS: Record<string, IconName> = {
-  inbox: "inbox",
-  flagged: "star",
-  sent: "send",
-  drafts: "draft",
-  archive: "archive",
-  junk: "spam",
-  trash: "trash",
-};
+export type HubTab = "mail" | "whatsnew" | "settings" | "about";
 
-const OPTIONAL_ROLES = new Set<FolderRole>(["sent", "drafts", "junk", "trash"]);
+const FOLDER_ITEMS: Array<{ role: FolderRole; icon: IconName }> = [
+  { role: "inbox", icon: "inbox" },
+  { role: "flagged", icon: "star" },
+  { role: "sent", icon: "send" },
+  { role: "drafts", icon: "draft" },
+];
 
 interface RailProps {
+  logo?: LogoVariant;
+  tab: HubTab;
   role: FolderRole;
-  onRoleChange: (role: FolderRole) => void;
+  onSelectRole: (role: FolderRole) => void;
+  onTabChange: (tab: HubTab) => void;
   onCompose: () => void;
   unreadInbox: number;
-  theme: ThemeMode;
-  onToggleTheme: () => void;
-  onOpenSettings: () => void;
-  onOpenWhatsNew: () => void;
-  whatsNewOpen?: boolean;
   hasWhatsNew?: boolean;
-  onOpenGithub: () => void;
-  syncing?: boolean;
-  onSync?: () => void;
+  hasUpdate?: boolean;
 }
 
+/** Floating icon dock ported from WBS Kit's «Aurora Dock» hub shell. */
 export function Rail({
+  logo = DEFAULT_LOGO,
+  tab,
   role,
-  onRoleChange,
+  onSelectRole,
+  onTabChange,
   onCompose,
   unreadInbox,
-  theme,
-  onToggleTheme,
-  onOpenSettings,
-  onOpenWhatsNew,
-  whatsNewOpen = false,
   hasWhatsNew = false,
-  onOpenGithub,
-  syncing = false,
-  onSync,
+  hasUpdate = false,
 }: RailProps) {
-  return (
-    <nav className="panel rail" aria-label="Папки и действия">
-      <div className="rail-logo" title="WBS Mail">
-        <LogoMark size={38} />
-      </div>
-
+  const pageItem = (id: HubTab, icon: IconName, label: string) => {
+    const active = tab === id;
+    return (
       <button
+        key={id}
         type="button"
-        className="compose-btn"
-        onClick={onCompose}
-        aria-label="Написать письмо"
-        title="Написать письмо"
+        className={`rail-item${active ? " active" : ""}`}
+        data-tip={label}
+        aria-label={label}
+        aria-current={active ? "page" : undefined}
+        onClick={() => onTabChange(id)}
       >
-        <Icon name="plus" size={22} strokeWidth={2.1} />
+        <Icon name={icon} size={19} strokeWidth={1.9} />
+        {id === "whatsnew" && hasWhatsNew && <i className="rail-dot" aria-hidden="true" />}
+        {id === "about" && hasUpdate && <i className="rail-dot upd" aria-hidden="true" />}
       </button>
+    );
+  };
 
-      <div className="rail-divider" />
-
-      <div className="rail-nav">
-        {NAV_ROLES.map((item) => {
-          const active = role === item;
+  return (
+    <aside className="rail glass" aria-label="Папки и разделы">
+      <div className="rail-brand" title="WBS Mail">
+        <span className="mark brand">
+          <LogoMark size={42} variant={logo} />
+        </span>
+      </div>
+      <nav className="rail-nav" aria-label="Почта">
+        {FOLDER_ITEMS.map((item) => {
+          const active = tab === "mail" && role === item.role;
+          const label = roleLabel(item.role);
           return (
             <button
-              key={item}
+              key={item.role}
               type="button"
-              className={`rail-btn ${active ? "active" : ""} ${OPTIONAL_ROLES.has(item) ? "optional" : ""}`}
-              onClick={() => onRoleChange(item)}
-              aria-label={roleLabel(item)}
+              className={`rail-item${active ? " active" : ""}`}
+              data-tip={label}
+              aria-label={label}
               aria-current={active ? "page" : undefined}
-              title={roleLabel(item)}
+              onClick={() => onSelectRole(item.role)}
             >
               <Icon
-                name={ROLE_ICONS[item]}
-                size={20}
-                filled={item === "flagged"}
-                strokeWidth={item === "flagged" ? 1.5 : 1.75}
+                name={item.icon}
+                size={19}
+                filled={item.role === "flagged"}
+                strokeWidth={item.role === "flagged" ? 1.5 : 1.9}
               />
-              {item === "inbox" && unreadInbox > 0 && (
+              {item.role === "inbox" && unreadInbox > 0 && (
                 <span className="rail-badge" aria-hidden="true">
                   {unreadInbox > 99 ? "99+" : unreadInbox}
                 </span>
@@ -92,62 +90,20 @@ export function Rail({
             </button>
           );
         })}
-      </div>
-
-      <div className="rail-spacer" />
-
-      <div className="rail-bottom">
-        {onSync && (
-          <button
-            type="button"
-            className="rail-btn rail-sync"
-            onClick={onSync}
-            disabled={syncing}
-            aria-label={syncing ? "Идёт синхронизация" : "Синхронизировать почту"}
-            title={syncing ? "Синхронизация…" : "Синхронизировать"}
-          >
-            <Icon name="refresh" size={20} className={syncing ? "spin" : undefined} />
-          </button>
-        )}
-        <button
-          type="button"
-          className="rail-btn"
-          onClick={onOpenSettings}
-          aria-label="Настройки"
-          title="Настройки"
-        >
-          <Icon name="settings" size={20} />
-        </button>
-        <button
-          type="button"
-          className={`rail-btn ${whatsNewOpen ? "active" : ""}`}
-          onClick={onOpenWhatsNew}
-          aria-label={hasWhatsNew ? "Что нового — есть невиданные изменения" : "Что нового"}
-          aria-haspopup="dialog"
-          title="Что нового"
-        >
-          <Icon name="sparkles" size={20} />
-          {hasWhatsNew && <span className="rail-dot" aria-hidden="true" />}
-        </button>
-        <button
-          type="button"
-          className="rail-btn"
-          onClick={onToggleTheme}
-          aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
-          title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
-        >
-          <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
-        </button>
-        <button
-          type="button"
-          className="rail-btn rail-github"
-          onClick={onOpenGithub}
-          aria-label="WBS Mail на GitHub"
-          title="Открыть исходный код и релизы на GitHub"
-        >
-          <Icon name="github" size={20} />
-        </button>
-      </div>
-    </nav>
+        <span className="rail-sep" aria-hidden="true" />
+        {pageItem("whatsnew", "sparkles", "Что нового")}
+        {pageItem("settings", "settings", "Настройки")}
+        {pageItem("about", "info", "О программе")}
+      </nav>
+      <button
+        type="button"
+        className="rail-fab"
+        data-tip="Написать письмо"
+        aria-label="Написать письмо"
+        onClick={onCompose}
+      >
+        <Icon name="plus" size={20} strokeWidth={2.1} />
+      </button>
+    </aside>
   );
 }

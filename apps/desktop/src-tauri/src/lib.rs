@@ -6,7 +6,7 @@
 //! removing the last mailbox simply returns to that welcome screen. Other platforms without a
 //! secret store show the platform note instead of fictional mail.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration as StdDuration;
@@ -40,6 +40,37 @@ use wbs_mail_sync::{
 /// works only with connected mailboxes.
 const LEGACY_DEMO_DB_FILE: &str = "wbs-mail-demo.sqlite3";
 const REAL_DB_FILE: &str = "wbs-mail.sqlite3";
+const UI_PREFS_FILE: &str = "ui-prefs.json";
+
+/// Durable UI state kept next to the mailbox database instead of only in the WebView profile.
+/// This keeps accent, theme, logo choice and legal acceptance when the WebView cache is reset.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct UiPrefs {
+    theme: Option<String>,
+    accent: Option<String>,
+    logo: Option<String>,
+    legal_accepted: Option<String>,
+    whats_new_seen: Option<String>,
+    last_run_version: Option<String>,
+}
+
+fn read_ui_prefs(path: &Path) -> UiPrefs {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<UiPrefs>(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn write_ui_prefs(path: &Path, prefs: &UiPrefs) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(err_string)?;
+    }
+    let json = serde_json::to_vec_pretty(prefs).map_err(err_string)?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, json).map_err(err_string)?;
+    std::fs::rename(&temp, path).map_err(err_string)
+}
 #[cfg(windows)]
 const REAL_KEYRING_SERVICE: &str = "wbs-mail";
 const OAUTH_CALLBACK_TIMEOUT: StdDuration = StdDuration::from_secs(300);
@@ -62,6 +93,13 @@ struct OAuthFlow {
     task: tauri::async_runtime::JoinHandle<()>,
 }
 
+/// Downloaded and signature-verified installer waiting for the user to confirm installation.
+#[cfg(windows)]
+struct PendingUpdate {
+    version: String,
+    bytes: Vec<u8>,
+}
+
 /// Shared application state managed by Tauri.
 pub struct AppState {
     /// Persistent account engine. Present on Windows only: secrets live in Credential Manager.
@@ -69,6 +107,8 @@ pub struct AppState {
     real_support_note: Option<String>,
     oauth: Mutex<Option<OAuthFlow>>,
     oauth_counter: AtomicUsize,
+    #[cfg(windows)]
+    pending_update: Mutex<Option<PendingUpdate>>,
 }
 
 impl AppState {
@@ -688,12 +728,34 @@ fn check_for_update() -> Result<UpdateInfo, String> {
     Err("Автообновление доступно в Windows-версии. На Android новый APK выкладывается на странице релизов GitHub.".into())
 }
 
-/// Downloads the signed installer, verifies its signature and launches the NSIS updater
-/// (Windows exits the app after the installer starts; the new version opens automatically).
+/// Loads durable UI preferences from app data (accent, logo, theme, accepted legal revision).
+#[tauri::command]
+fn load_ui_prefs(app: AppHandle) -> Result<UiPrefs, String> {
+    let dir = app.path().app_data_dir().map_err(err_string)?;
+    Ok(read_ui_prefs(&dir.join(UI_PREFS_FILE)))
+}
+
+/// Atomically saves UI preferences next to the mailbox database.
+#[tauri::command]
+fn save_ui_prefs(app: AppHandle, prefs: UiPrefs) -> Result<(), String> {
+    let dir = app.path().app_data_dir().map_err(err_string)?;
+    write_ui_prefs(&dir.join(UI_PREFS_FILE), &prefs)
+}
+
+/// Downloads the signed installer and verifies its signature without installing yet.
+/// Emits `mail:update-progress` with `downloading` chunks and a final `verifying` phase.
 #[cfg(windows)]
 #[tauri::command]
-async fn install_update(app: AppHandle) -> Result<(), String> {
+async fn download_update(app: AppHandle) -> Result<(), String> {
     use tauri_plugin_updater::UpdaterExt;
+    {
+        let state = app.state::<AppState>();
+        let mut pending = state
+            .pending_update
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *pending = None;
+    }
     let update = app
         .updater()
         .map_err(|error| format!("Не удалось подготовить обновление: {error}"))?
@@ -704,8 +766,8 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
     let progress_app = app.clone();
     let finish_app = app.clone();
     let mut downloaded: u64 = 0;
-    update
-        .download_and_install(
+    let bytes = update
+        .download(
             move |chunk_len: usize, total: Option<u64>| {
                 downloaded = downloaded.saturating_add(chunk_len as u64);
                 let _ = progress_app.emit(
@@ -721,7 +783,7 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
                 let _ = finish_app.emit(
                     "mail:update-progress",
                     UpdateProgress {
-                        phase: "installing".into(),
+                        phase: "verifying".into(),
                         downloaded: 0,
                         total: None,
                     },
@@ -729,12 +791,69 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
             },
         )
         .await
-        .map_err(|error| format!("Не удалось скачать или установить обновление: {error}"))
+        .map_err(|error| format!("Не удалось скачать обновление: {error}"))?;
+    let state = app.state::<AppState>();
+    let mut pending = state
+        .pending_update
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *pending = Some(PendingUpdate {
+        version: update.version.clone(),
+        bytes,
+    });
+    Ok(())
 }
 
 #[cfg(not(windows))]
 #[tauri::command]
-fn install_update() -> Result<(), String> {
+fn download_update() -> Result<(), String> {
+    Err("Автообновление доступно в Windows-версии. На Android скачайте новый APK со страницы релизов GitHub.".into())
+}
+
+/// Launches the signed NSIS installer for the previously downloaded update. On Windows the app
+/// exits and the new version opens automatically after installation.
+#[cfg(windows)]
+#[tauri::command]
+async fn install_downloaded_update(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let pending = {
+        let state = app.state::<AppState>();
+        let mut guard = state
+            .pending_update
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.take()
+    }
+    .ok_or_else(|| "Обновление ещё не скачано. Скачайте его заново.".to_string())?;
+    let update = app
+        .updater()
+        .map_err(|error| format!("Не удалось подготовить обновление: {error}"))?
+        .check()
+        .await
+        .map_err(|error| format!("Не удалось проверить обновление: {error}"))?
+        .ok_or_else(|| "Обновлений нет — установлена последняя версия WBS Mail.".to_string())?;
+    if update.version != pending.version {
+        return Err(
+            "На GitHub уже появилась другая версия. Закройте окно и проверьте обновления заново."
+                .into(),
+        );
+    }
+    let _ = app.emit(
+        "mail:update-progress",
+        UpdateProgress {
+            phase: "installing".into(),
+            downloaded: 0,
+            total: None,
+        },
+    );
+    update
+        .install(&pending.bytes)
+        .map_err(|error| format!("Не удалось установить обновление: {error}"))
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn install_downloaded_update() -> Result<(), String> {
     Err("Автообновление доступно в Windows-версии. На Android скачайте новый APK со страницы релизов GitHub.".into())
 }
 
@@ -1715,6 +1834,8 @@ pub fn run() {
                 real_support_note,
                 oauth: Mutex::new(None),
                 oauth_counter: AtomicUsize::new(0),
+                #[cfg(windows)]
+                pending_update: Mutex::new(None),
             });
             Ok(())
         })
@@ -1747,7 +1868,10 @@ pub fn run() {
             oauth_cancel,
             open_external_link,
             check_for_update,
-            install_update
+            download_update,
+            install_downloaded_update,
+            load_ui_prefs,
+            save_ui_prefs
         ])
         .run(tauri::generate_context!())
         .expect("error while running WBS Mail");
@@ -1990,8 +2114,11 @@ mod tests {
         assert!(outlook.contains("Outlook"), "{outlook}");
         assert!(outlook.contains("браузер"), "{outlook}");
         assert!(!outlook.contains("WBSMAIL"), "{outlook}");
-        let outlook_bare =
-            friendly_connect_message("Basic authentication is disabled.", AuthKind::AppPassword, ProviderKind::Outlook);
+        let outlook_bare = friendly_connect_message(
+            "Basic authentication is disabled.",
+            AuthKind::AppPassword,
+            ProviderKind::Outlook,
+        );
         assert!(outlook_bare.contains("браузер"), "{outlook_bare}");
 
         let custom = friendly_connect_message(
@@ -2257,6 +2384,38 @@ mod tests {
         let _ = store.delete(key);
         assert_eq!(value.as_deref(), Some("selftest-fake-value"));
         assert!(store.get(key).expect("read after delete").is_none());
+    }
+
+    #[test]
+    fn ui_prefs_round_trip_replace_and_corrupt_fallback() {
+        let dir = std::env::temp_dir().join(format!("wbs-mail-prefs-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join(UI_PREFS_FILE);
+        assert_eq!(read_ui_prefs(&path), UiPrefs::default());
+
+        let first = UiPrefs {
+            theme: Some("dark".into()),
+            accent: Some("coral".into()),
+            logo: Some("space".into()),
+            legal_accepted: Some("2026-12-28.3".into()),
+            whats_new_seen: Some("0.1.4".into()),
+            last_run_version: Some("0.1.4".into()),
+        };
+        write_ui_prefs(&path, &first).expect("write prefs");
+        assert_eq!(read_ui_prefs(&path), first);
+
+        let second = UiPrefs {
+            theme: Some("light".into()),
+            logo: Some("white".into()),
+            ..first.clone()
+        };
+        write_ui_prefs(&path, &second).expect("replace prefs");
+        assert_eq!(read_ui_prefs(&path), second);
+        assert!(!path.with_extension("json.tmp").exists());
+
+        std::fs::write(&path, b"{not valid json").expect("corrupt prefs");
+        assert_eq!(read_ui_prefs(&path), UiPrefs::default());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

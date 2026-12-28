@@ -1,16 +1,35 @@
-import { useEffect, useRef } from "react";
-import { LEGAL_DOCS, type LegalDocId } from "../legal";
-import { Icon } from "../icons";
+import { useEffect, useRef, useState } from "react";
+import {
+  LEGAL_DOCS,
+  LEGAL_ORDER,
+  legalDocPlainText,
+  type LegalDocId,
+} from "../legal";
+import { Icon, LogoMark, type IconName } from "../icons";
+import { DEFAULT_LOGO, type LogoVariant } from "../logo";
 
 interface LegalDialogProps {
   docId: LegalDocId;
+  logo?: LogoVariant;
   onClose: () => void;
 }
 
-/** Offline reader for the bundled legal documents (privacy, terms, MIT license, third-party notices). */
-export function LegalDialog({ docId, onClose }: LegalDialogProps) {
-  const doc = LEGAL_DOCS[docId];
+const LEGAL_ICONS: Record<LegalDocId, IconName> = {
+  privacy: "shield",
+  terms: "file",
+  license: "check",
+  "third-party": "layers",
+};
+
+/**
+ * Full-window legal reader using the same WBS Kit onboarding shell as the first-launch
+ * agreement window. Documents switch in the left rail and stay readable offline.
+ */
+export function LegalDialog({ docId, logo = DEFAULT_LOGO, onClose }: LegalDialogProps) {
+  const [activeId, setActiveId] = useState<LegalDocId>(docId);
+  const doc = LEGAL_DOCS[activeId];
   const closeRef = useRef<HTMLButtonElement>(null);
+  const activeIndex = Math.max(0, LEGAL_ORDER.indexOf(activeId));
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -30,58 +49,86 @@ export function LegalDialog({ docId, onClose }: LegalDialogProps) {
   }, [onClose]);
 
   return (
-    <div
-      className="modal-backdrop legal-back"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <section className="legal-dialog panel" role="dialog" aria-modal="true" aria-label={doc.title}>
-        <header className="legal-head">
-          <span className="legal-head-icon" aria-hidden="true">
-            <Icon name="shield" size={19} />
-          </span>
-          <div className="legal-head-text">
-            <h2>{doc.title}</h2>
-            <p>
-              {doc.subtitle} · редакция от {doc.updated}
-            </p>
-          </div>
+    <div className="ob-shell legal-overlay">
+      <div className="ob-glow g1" aria-hidden="true" />
+      <div className="ob-glow g2" aria-hidden="true" />
+      <header className="ob-bar" data-tauri-drag-region>
+        <div className="ob-brand" data-tauri-drag-region>
+          <LogoMark size={26} variant={logo} />
+          <b>
+            WBS <i>Mail</i>
+          </b>
+          <small>Документы</small>
+        </div>
+        <div className="ob-bar-btns">
           <button
             ref={closeRef}
             type="button"
-            className="icon-btn"
+            className="close"
             onClick={onClose}
             aria-label="Закрыть документ"
             title="Закрыть"
           >
-            <Icon name="x" size={18} />
+            <Icon name="close" size={15} />
           </button>
-        </header>
-        <div className="legal-body">
-          <p className="legal-intro">{doc.intro}</p>
-          {doc.sections.map((section) => (
-            <section key={section.heading} className="legal-section">
-              <h3>{section.heading}</h3>
-              {section.paragraphs?.map((paragraph, index) => (
-                <p key={index}>{paragraph}</p>
-              ))}
-              {section.bullets && (
-                <ul>
-                  {section.bullets.map((item, index) => (
-                    <li key={index}>
-                      <Icon name="check" size={13} />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          ))}
-          <p className="legal-foot">© 2026 WopBlockStudio (WBS) · https://wopblockstudio.ru</p>
         </div>
-      </section>
+      </header>
+
+      <div className="ob-body">
+        <aside className="ob-rail" aria-label="Документы WBS Mail">
+          {LEGAL_ORDER.map((id) => {
+            const item = LEGAL_DOCS[id];
+            const active = id === activeId;
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`ob-rail-item ${active ? "active" : ""}`}
+                onClick={() => setActiveId(id)}
+                aria-current={active ? "page" : undefined}
+              >
+                <span className="ic">
+                  <Icon name={LEGAL_ICONS[id]} size={15} />
+                </span>
+                <span className="tx">{item.title}</span>
+              </button>
+            );
+          })}
+          <div className="ob-rail-foot">
+            <span>Редакция</span>
+            <span>{doc.updated}</span>
+          </div>
+        </aside>
+
+        <main className="ob-main">
+          <section className="ob-step ob-eula-step legal-step" key={doc.id}>
+            <h1>{doc.title}</h1>
+            <p className="ob-sub">
+              {doc.subtitle} · редакция от {doc.updated}
+            </p>
+            <div className="ob-eula legal-doc-scroll" tabIndex={0} aria-label={doc.title}>
+              <pre>{legalDocPlainText(doc)}</pre>
+            </div>
+          </section>
+          <footer className="ob-actions">
+            <button type="button" className="ob-btn ghost" onClick={onClose}>
+              Закрыть
+            </button>
+            <div className="ob-dots" aria-hidden="true">
+              {LEGAL_ORDER.map((id, index) => (
+                <span
+                  key={id}
+                  className={index === activeIndex ? "on" : index < activeIndex ? "past" : ""}
+                  onClick={() => setActiveId(id)}
+                />
+              ))}
+            </div>
+            <button type="button" className="ob-btn primary" onClick={onClose}>
+              Понятно
+            </button>
+          </footer>
+        </main>
+      </div>
     </div>
   );
 }

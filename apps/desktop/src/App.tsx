@@ -4,6 +4,7 @@ import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, errorText } from "./api";
 import {
+  GITHUB_RELEASES_ALL_URL,
   GITHUB_RELEASES_URL,
   GITHUB_REPO_URL,
   androidNotificationPermission,
@@ -32,20 +33,25 @@ import type {
   SendDraft,
   SyncErrorEvent,
   SyncReport,
+  UiPrefs,
   UnifiedQuery,
   UpdateInfo,
+  UpdatePhase,
   UpdateProgress,
 } from "./types";
-import { ACCENTS, type ThemeMode } from "./themes";
+import { DEFAULT_ACCENT, normalizeAccent, type ThemeMode } from "./themes";
+import { DEFAULT_LOGO, normalizeLogo, type LogoVariant } from "./logo";
 import { TitleBar } from "./components/TitleBar";
-import { Rail } from "./components/Rail";
+import { Rail, type HubTab } from "./components/Rail";
+import { StarBanner } from "./components/HubChrome";
 import { TopBar } from "./components/TopBar";
 import { Welcome } from "./components/Welcome";
 import { MessageList, type ListFilter } from "./components/MessageList";
 import { Reader } from "./components/Reader";
 import { Compose, type ComposeSeed } from "./components/Compose";
 import { ConnectWizard } from "./components/ConnectWizard";
-import { Settings, type SettingsTab } from "./components/Settings";
+import { Settings, type SettingsSection } from "./components/Settings";
+import { About, type UpdateCheckState } from "./components/About";
 import { WhatsNew } from "./components/WhatsNew";
 import { AfterUpdateDialog, UpdateDialog } from "./components/UpdateDialogs";
 import { Acceptance, LEGAL_ACCEPTED_KEY } from "./components/Acceptance";
@@ -58,8 +64,12 @@ const TOAST_MS = 4200;
 const MAX_ATTACHMENT_COUNT = 20;
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const MAX_TOTAL_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+const THEME_KEY = "wbs-mail-theme";
+const ACCENT_KEY = "wbs-mail-accent";
+const LOGO_KEY = "wbs-mail-logo";
 const WHATS_NEW_KEY = "wbs-mail-whats-new";
 const LAST_RUN_VERSION_KEY = "wbs-mail-last-run-version";
+const UPDATE_DLG_SEEN_KEY = "wbs-mail-upd-dlg-seen";
 
 function newAttachmentId(): string {
   try {
@@ -150,52 +160,132 @@ export default function App() {
   const [composeAttachments, setComposeAttachments] = useState<PendingAttachment[]>([]);
   const [attaching, setAttaching] = useState(false);
   const [dragActive, setDragActive] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance");
+  const [tab, setTab] = useState<HubTab>("mail");
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("appearance");
   const [connectOpen, setConnectOpen] = useState(false);
   const [legalAccepted, setLegalAccepted] = useState(
     () => readStored(LEGAL_ACCEPTED_KEY, "") === LEGAL_VERSION,
   );
   const [whatsNewSeen, setWhatsNewSeen] = useState(() => readStored(WHATS_NEW_KEY, ""));
-  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [whatsNewUnseen, setWhatsNewUnseen] = useState(false);
   const whatsNewSeenRef = useRef(whatsNewSeen);
   whatsNewSeenRef.current = whatsNewSeen;
   // ----- Auto-update (Windows) + one-time «what's new after update» dialog -----
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateCheck, setUpdateCheck] = useState<UpdateCheckState>({
+    at: null,
+    ok: null,
+    error: null,
+  });
   const [updateOpen, setUpdateOpen] = useState(false);
+  const [updatePhase, setUpdatePhase] = useState<UpdatePhase>("idle");
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
-  const [updateInstalling, setUpdateInstalling] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [afterUpdateVersion, setAfterUpdateVersion] = useState<string | null>(null);
   const composeRef = useRef<ComposeSeed | null>(compose);
   composeRef.current = compose;
   const attachmentsRef = useRef<PendingAttachment[]>(composeAttachments);
   attachmentsRef.current = composeAttachments;
-  const settingsOpenRef = useRef(settingsOpen);
-  settingsOpenRef.current = settingsOpen;
+  const tabRef = useRef<HubTab>(tab);
+  tabRef.current = tab;
   /** True when the wizard was opened from Settings → «Почта» and should return there. */
   const returnToSettingsRef = useRef(false);
 
-  const [accent, setAccent] = useState(() => {
-    const stored = readStored("wbs-mail-accent", "amethyst");
-    return ACCENTS.some((item) => item.id === stored) ? stored : "amethyst";
-  });
+  const [accent, setAccent] = useState(() => normalizeAccent(readStored(ACCENT_KEY, DEFAULT_ACCENT)));
+  const [logo, setLogo] = useState<LogoVariant>(() => normalizeLogo(readStored(LOGO_KEY, DEFAULT_LOGO)));
   const [theme, setTheme] = useState<ThemeMode>(() =>
-    readStored("wbs-mail-theme", "dark") === "light" ? "light" : "dark",
+    readStored(THEME_KEY, "dark") === "light" ? "light" : "dark",
   );
+  const [prefsReady, setPrefsReady] = useState(false);
+  const prefsRef = useRef<UiPrefs>({});
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [now, setNow] = useState(() => new Date());
 
-  // ----- Theme + accent -----
+  const mirrorPrefs = useCallback((prefs: UiPrefs) => {
+    if (typeof prefs.theme === "string") writeStored(THEME_KEY, prefs.theme);
+    if (typeof prefs.accent === "string") writeStored(ACCENT_KEY, prefs.accent);
+    if (typeof prefs.logo === "string") writeStored(LOGO_KEY, prefs.logo);
+    if (typeof prefs.legal_accepted === "string") {
+      writeStored(LEGAL_ACCEPTED_KEY, prefs.legal_accepted);
+    }
+    if (typeof prefs.whats_new_seen === "string") {
+      writeStored(WHATS_NEW_KEY, prefs.whats_new_seen);
+    }
+    if (typeof prefs.last_run_version === "string") {
+      writeStored(LAST_RUN_VERSION_KEY, prefs.last_run_version);
+    }
+  }, []);
+
+  /** Persists a partial preference change to localStorage (instant) and app data (durable). */
+  const persistPrefs = useCallback(
+    (patch: Partial<UiPrefs>) => {
+      prefsRef.current = { ...prefsRef.current, ...patch };
+      mirrorPrefs(patch);
+      const snapshot = { ...prefsRef.current };
+      saveQueueRef.current = saveQueueRef.current
+        .then(async () => {
+          await api.saveUiPrefs(snapshot);
+        })
+        .catch(() => {
+          /* browser preview or unavailable app data folder: localStorage still keeps the value */
+        });
+    },
+    [mirrorPrefs],
+  );
+
+  // Hydrate durable preferences from app data once, then mirror them into the WebView profile.
+  // Values already in localStorage are used as a fallback for upgrades from older versions.
+  useEffect(() => {
+    let disposed = false;
+    (async () => {
+      let remote: UiPrefs | null = null;
+      try {
+        remote = await api.loadUiPrefs();
+      } catch {
+        remote = null;
+      }
+      if (disposed) return;
+      const pick = (remoteValue: string | null | undefined, key: string, fallback: string) =>
+        typeof remoteValue === "string" && remoteValue ? remoteValue : readStored(key, fallback);
+      const nextTheme: ThemeMode = pick(remote?.theme, THEME_KEY, "dark") === "light" ? "light" : "dark";
+      const nextAccent = normalizeAccent(pick(remote?.accent, ACCENT_KEY, DEFAULT_ACCENT));
+      const nextLogo = normalizeLogo(pick(remote?.logo, LOGO_KEY, DEFAULT_LOGO));
+      const nextLegal = pick(remote?.legal_accepted, LEGAL_ACCEPTED_KEY, "");
+      const nextWhatsNew = pick(remote?.whats_new_seen, WHATS_NEW_KEY, "");
+      const nextLastRun = pick(remote?.last_run_version, LAST_RUN_VERSION_KEY, "");
+      prefsRef.current = {
+        theme: nextTheme,
+        accent: nextAccent,
+        logo: nextLogo,
+        legal_accepted: nextLegal,
+        whats_new_seen: nextWhatsNew,
+        last_run_version: nextLastRun,
+      };
+      mirrorPrefs(prefsRef.current);
+      setTheme(nextTheme);
+      setAccent(nextAccent);
+      setLogo(nextLogo);
+      setLegalAccepted(nextLegal === LEGAL_VERSION);
+      setWhatsNewSeen(nextWhatsNew);
+      setPrefsReady(true);
+    })().catch(() => {
+      if (!disposed) setPrefsReady(true);
+    });
+    return () => {
+      disposed = true;
+    };
+  }, [mirrorPrefs]);
+
+  // ----- Theme + accent + logo -----
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.accent = accent;
     root.dataset.theme = theme;
-    writeStored("wbs-mail-accent", accent);
-    writeStored("wbs-mail-theme", theme);
+    root.dataset.logo = logo;
     syncAndroidSystemBars(theme === "dark");
-  }, [accent, theme]);
+    if (prefsReady) persistPrefs({ accent, theme, logo });
+  }, [accent, logo, persistPrefs, prefsReady, theme]);
 
   // Windows: re-tint the native acrylic backdrop so light/dark glass stays in sync.
   useEffect(() => {
@@ -552,6 +642,7 @@ export default function App() {
   const handleRoleChange = useCallback(
     (next: FolderRole) => {
       setRole(next);
+      setTab("mail");
       if (next === "flagged" && filter === "flagged") setFilter("all");
       // The open letter belongs to the previous folder; never keep it beside another
       // folder's list (on phones it would also hide the list behind the reader).
@@ -917,33 +1008,35 @@ export default function App() {
     });
   }, [appendAttachments, notify]);
 
-  const openSettings = useCallback(() => {
-    setSettingsTab("appearance");
-    setSettingsOpen(true);
-  }, []);
-
-  const closeSettings = useCallback(() => setSettingsOpen(false), []);
-
-  /** Opens the What's New window from the rail and clears the unseen dot. The banner stays for
-   *  this opening when the version had not been seen yet (captured before marking as seen). */
-  /** First-launch legal acceptance: remembered locally for the current revision of the documents. */
-  const acceptLegal = useCallback(() => {
-    writeStored(LEGAL_ACCEPTED_KEY, LEGAL_VERSION);
-    setLegalAccepted(true);
-  }, []);
-
+  /** Opens the full-page «Что нового» tab and clears the unseen dot. The banner stays for this
+   *  visit when the version had not been seen yet (captured before marking as seen). */
   const openWhatsNew = useCallback((forceUnseen = false) => {
     const current = bootRef.current;
     const unseen = forceUnseen || (current ? whatsNewSeenRef.current !== current.version : false);
     setWhatsNewUnseen(unseen);
-    setWhatsNewOpen(true);
+    setTab("whatsnew");
     if (current) {
-      writeStored(WHATS_NEW_KEY, current.version);
+      persistPrefs({ whats_new_seen: current.version });
       setWhatsNewSeen(current.version);
     }
-  }, []);
+  }, [persistPrefs]);
 
-  const closeWhatsNew = useCallback(() => setWhatsNewOpen(false), []);
+  const handleTabChange = useCallback(
+    (next: HubTab) => {
+      if (next === "whatsnew") {
+        openWhatsNew(false);
+        return;
+      }
+      setTab(next);
+    },
+    [openWhatsNew],
+  );
+
+  /** First-launch legal acceptance: remembered for the current revision of the documents. */
+  const acceptLegal = useCallback(() => {
+    persistPrefs({ legal_accepted: LEGAL_VERSION });
+    setLegalAccepted(true);
+  }, [persistPrefs]);
 
   const openGithub = useCallback(async () => {
     try {
@@ -961,25 +1054,46 @@ export default function App() {
     }
   }, [notify]);
 
-  /** Checks GitHub Releases for a signed Windows build. `manual` shows a toast when up to date
-   *  or on failure; the startup check stays silent. */
+  const openAllReleases = useCallback(async () => {
+    try {
+      await openExternalUrl(GITHUB_RELEASES_ALL_URL);
+    } catch (error) {
+      notify("err", errorText(error));
+    }
+  }, [notify]);
+
+  /** Checks GitHub Releases for a signed Windows build. The update dialog opens automatically
+   *  once per version (like WBS Kit), manual checks always open it, and the About card keeps the
+   *  last check time / error. */
   const checkUpdates = useCallback(
-    async (manual: boolean) => {
-      if (isAndroid) return;
+    async (manual: boolean): Promise<UpdateInfo | null> => {
+      if (isAndroid) return null;
       setCheckingUpdate(true);
       try {
         const info = await api.checkForUpdate();
+        setUpdateInfo(info);
+        setUpdateCheck({ at: Date.now(), ok: true, error: null });
         if (info.available) {
-          setUpdateInfo(info);
           setUpdateError(null);
           setUpdateProgress(null);
-          setUpdateInstalling(false);
-          setUpdateOpen(true);
+          setUpdatePhase("idle");
+          const latest = String(info.version ?? "");
+          const seen = readStored(UPDATE_DLG_SEEN_KEY, "");
+          if (manual) {
+            if (latest) writeStored(UPDATE_DLG_SEEN_KEY, "");
+            setUpdateOpen(true);
+          } else if (latest && seen !== latest) {
+            setUpdateOpen(true);
+          }
         } else if (manual) {
           notify("ok", `Установлена последняя версия WBS Mail — ${info.current_version}`);
         }
+        return info;
       } catch (error) {
-        if (manual) notify("err", errorText(error));
+        const message = errorText(error);
+        setUpdateCheck({ at: Date.now(), ok: false, error: message });
+        if (manual) notify("err", message);
+        return null;
       } finally {
         setCheckingUpdate(false);
       }
@@ -987,42 +1101,70 @@ export default function App() {
     [notify],
   );
 
-  const installUpdate = useCallback(async () => {
-    if (isAndroid || updateInstalling) return;
-    setUpdateInstalling(true);
+  const downloadUpdate = useCallback(async () => {
+    if (
+      isAndroid ||
+      updatePhase === "downloading" ||
+      updatePhase === "verifying" ||
+      updatePhase === "installing"
+    ) {
+      return;
+    }
     setUpdateError(null);
     setUpdateProgress({ phase: "downloading", downloaded: 0, total: null });
+    setUpdatePhase("downloading");
     try {
-      await api.installUpdate();
+      await api.downloadUpdate();
+      setUpdatePhase("ready");
+    } catch (error) {
+      setUpdateProgress(null);
+      setUpdateError(errorText(error));
+      setUpdatePhase("error");
+    }
+  }, [updatePhase]);
+
+  const installUpdate = useCallback(async () => {
+    if (isAndroid || updatePhase === "installing") return;
+    setUpdateError(null);
+    setUpdatePhase("installing");
+    setUpdateProgress({ phase: "installing", downloaded: 0, total: null });
+    try {
+      await api.installDownloadedUpdate();
       // On Windows the signed NSIS installer starts and the app exits; the new version
       // reopens automatically with the one-time «Обновление установлено» dialog.
     } catch (error) {
-      setUpdateInstalling(false);
-      setUpdateProgress(null);
       setUpdateError(errorText(error));
+      setUpdatePhase("error");
     }
-  }, [updateInstalling]);
+  }, [updatePhase]);
 
   const closeUpdateDialog = useCallback(() => {
-    if (updateInstalling) return;
+    if (updatePhase === "downloading" || updatePhase === "verifying" || updatePhase === "installing") {
+      return;
+    }
+    if (updateInfo?.version) writeStored(UPDATE_DLG_SEEN_KEY, String(updateInfo.version));
     setUpdateOpen(false);
     setUpdateError(null);
     setUpdateProgress(null);
-  }, [updateInstalling]);
+    setUpdatePhase("idle");
+  }, [updateInfo?.version, updatePhase]);
 
   const checkUpdatesRef = useRef(checkUpdates);
   checkUpdatesRef.current = checkUpdates;
   const startupCheckedRef = useRef(false);
   const afterUpdateCheckedRef = useRef(false);
   useEffect(() => {
-    if (!boot) return;
+    if (!boot || !prefsReady) return;
     if (!afterUpdateCheckedRef.current) {
       afterUpdateCheckedRef.current = true;
       const current = boot.version;
-      const lastRun = readStored(LAST_RUN_VERSION_KEY, "");
-      const previous = lastRun || readStored(WHATS_NEW_KEY, "");
-      writeStored(LAST_RUN_VERSION_KEY, current);
-      if (previous && previous !== current) setAfterUpdateVersion(current);
+      const lastRun =
+        prefsRef.current.last_run_version ||
+        prefsRef.current.whats_new_seen ||
+        readStored(LAST_RUN_VERSION_KEY, "") ||
+        readStored(WHATS_NEW_KEY, "");
+      persistPrefs({ last_run_version: current });
+      if (lastRun && lastRun !== current) setAfterUpdateVersion(current);
     }
     if (startupCheckedRef.current || isAndroid) return;
     startupCheckedRef.current = true;
@@ -1030,16 +1172,18 @@ export default function App() {
       void checkUpdatesRef.current(false);
     }, 2600);
     return () => window.clearTimeout(timer);
-  }, [boot]);
+  }, [boot, persistPrefs, prefsReady]);
 
-  // Windows updater progress events (downloading bytes / installing phase).
+  // Windows updater progress events (downloading bytes / verifying / installing phase).
   useEffect(() => {
     if (isAndroid) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     listen<UpdateProgress>("mail:update-progress", (event) => {
       setUpdateProgress(event.payload);
-      if (event.payload.phase === "installing") setUpdateInstalling(true);
+      if (event.payload.phase === "downloading") setUpdatePhase("downloading");
+      else if (event.payload.phase === "verifying") setUpdatePhase("verifying");
+      else if (event.payload.phase === "installing") setUpdatePhase("installing");
     })
       .then((off) => {
         if (disposed) off();
@@ -1061,7 +1205,6 @@ export default function App() {
 
   const openConnectFromSettings = useCallback(() => {
     returnToSettingsRef.current = true;
-    setSettingsOpen(false);
     setConnectOpen(true);
   }, []);
 
@@ -1069,8 +1212,8 @@ export default function App() {
     setConnectOpen(false);
     if (returnToSettingsRef.current) {
       returnToSettingsRef.current = false;
-      setSettingsTab("accounts");
-      setSettingsOpen(true);
+      setSettingsSection("accounts");
+      setTab("settings");
     }
   }, []);
 
@@ -1236,8 +1379,8 @@ export default function App() {
     onBackButtonPress(() => {
       // Open popovers (folder menu, accent palette) close first.
       if (!window.dispatchEvent(new CustomEvent("wbs:back", { cancelable: true }))) return;
-      if (settingsOpenRef.current) {
-        setSettingsOpen(false);
+      if (tabRef.current !== "mail") {
+        setTab("mail");
         return;
       }
       if (composeRef.current) {
@@ -1303,7 +1446,7 @@ export default function App() {
   );
 
   // ----- Splash / bootstrap error -----
-  if (!boot) {
+  if (!boot || !prefsReady) {
     return (
       <div className="app">
         <div className="aurora" aria-hidden="true">
@@ -1312,7 +1455,7 @@ export default function App() {
           <span className="orb orb-c" />
         </div>
         <div className="splash">
-          <LogoMark size={72} />
+          <LogoMark size={72} variant={logo} />
           <h1>WBS Mail</h1>
           {bootError ? (
             <>
@@ -1338,15 +1481,11 @@ export default function App() {
   // First launch after installation: accept the terms, privacy policy and license before the app opens.
   if (!legalAccepted) {
     return (
-      <div className="app">
-        <div className="aurora" aria-hidden="true">
-          <span className="orb orb-a" />
-          <span className="orb orb-b" />
-          <span className="orb orb-c" />
-        </div>
-        <TitleBar subtitle="единый ящик" />
-        <Acceptance onAccept={acceptLegal} />
-      </div>
+      <Acceptance
+        version={boot.version}
+        logo={logo}
+        onAccept={acceptLegal}
+      />
     );
   }
 
@@ -1357,113 +1496,182 @@ export default function App() {
   const showAccounts = hasAccounts;
 
   return (
-    <div className="app">
-      <div className="aurora" aria-hidden="true">
-        <span className="orb orb-a" />
-        <span className="orb orb-b" />
-        <span className="orb orb-c" />
+    <div className="app-bg hub-root">
+      <div className="snow-layer" aria-hidden="true">
+        <i />
+        <i />
+        <i />
       </div>
 
-      <TitleBar subtitle="единый ящик" />
+      <TitleBar subtitle="единый ящик" logo={logo} />
 
-      <div className={`workspace ${selected ? "reader-open" : ""} ${hasAccounts ? "" : "is-welcome"}`}>
+      <div className="hub-body">
         <Rail
+          logo={logo}
+          tab={tab}
           role={role}
-          onRoleChange={handleRoleChange}
+          onSelectRole={handleRoleChange}
+          onTabChange={handleTabChange}
           onCompose={() => openCompose()}
           unreadInbox={totalUnread}
-          theme={theme}
-          onToggleTheme={() => setTheme((current) => (current === "dark" ? "light" : "dark"))}
-          onOpenSettings={openSettings}
-          onOpenWhatsNew={() => openWhatsNew()}
-          whatsNewOpen={whatsNewOpen}
           hasWhatsNew={whatsNewSeen !== boot.version}
-          onOpenGithub={() => void openGithub()}
-          syncing={syncing}
-          onSync={hasAccounts ? () => void syncAll() : undefined}
+          hasUpdate={Boolean(updateInfo?.available)}
         />
 
-        <TopBar
-          accounts={boot.accounts}
-          totalUnread={totalUnread}
-          accountFilter={accountFilter}
-          onAccountFilter={setAccountFilter}
-          syncing={syncing}
-          onSync={() => void syncAll()}
-          outboxCount={outboxCount}
-          version={boot.version}
-          now={now}
-          onConnect={openConnect}
-          realSupported={boot.real_accounts_supported}
-          supportNote={boot.real_accounts_note}
-        />
+        <main className={`content${tab === "mail" ? " content--mail" : ""}`}>
+          <StarBanner onOpenGithub={() => void openGithub()} />
 
-        {hasAccounts ? (
-          <>
-        <MessageList
-          role={role}
-          onRoleChange={handleRoleChange}
-          page={page}
-          loading={loading}
-          loadingMore={loadingMore}
-          error={listError}
-          selectedId={selected?.id ?? null}
-          filter={filter}
-          onFilterChange={setFilter}
-          search={searchInput}
-          onSearchChange={setSearchInput}
-          collapseThreads={collapseThreads}
-          onToggleCollapse={() => setCollapseThreads((value) => !value)}
-          onSelect={(message) => void selectMessage(message)}
-          onToggleStar={(message) => void toggleStar(message)}
-          onLoadMore={() => void loadMore()}
-          accounts={boot.accounts}
-          accountFilter={accountFilter}
-          onAccountFilter={setAccountFilter}
-          showAccounts={showAccounts}
-          now={now}
-          notifPermission={notifPermission}
-          onFixNotifications={fixNotifications}
-        />
+          {tab === "mail" && (
+            <div className="mail-page">
+              {updateInfo?.available && (
+                <button
+                  type="button"
+                  className="upd-strip glass"
+                  onClick={() => setUpdateOpen(true)}
+                >
+                  <span className="upd-ico">
+                    <Icon name="download" size={17} />
+                  </span>
+                  <span className="upd-txt">
+                    <b>Доступно обновление {updateInfo.version}</b>
+                    <small>
+                      Установлена {updateInfo.current_version} · нажмите, чтобы открыть окно
+                      обновления
+                    </small>
+                  </span>
+                  <Icon name="chevron-right" size={16} className="upd-arrow" />
+                </button>
+              )}
 
-        {detailError && !detail && !detailLoading && (
-          <section className="panel reader" aria-label="Просмотр письма">
-            <div className="reader-empty">
-              <span className="empty-orb big">
-                <Icon name="alert" size={30} />
-              </span>
-              <h2>Не удалось открыть письмо</h2>
-              <p>{detailError}</p>
-              <button type="button" className="btn ghost" onClick={clearSelection}>
-                <span>Закрыть</span>
-              </button>
+              <div
+                className={`workspace ${selected ? "reader-open" : ""} ${hasAccounts ? "" : "is-welcome"}`}
+              >
+                <TopBar
+                  accounts={boot.accounts}
+                  totalUnread={totalUnread}
+                  accountFilter={accountFilter}
+                  onAccountFilter={setAccountFilter}
+                  syncing={syncing}
+                  onSync={() => void syncAll()}
+                  outboxCount={outboxCount}
+                  version={boot.version}
+                  now={now}
+                  onConnect={openConnect}
+                  realSupported={boot.real_accounts_supported}
+                  supportNote={boot.real_accounts_note}
+                />
+
+                {hasAccounts ? (
+                  <>
+                    <MessageList
+                      role={role}
+                      onRoleChange={handleRoleChange}
+                      page={page}
+                      loading={loading}
+                      loadingMore={loadingMore}
+                      error={listError}
+                      selectedId={selected?.id ?? null}
+                      filter={filter}
+                      onFilterChange={setFilter}
+                      search={searchInput}
+                      onSearchChange={setSearchInput}
+                      collapseThreads={collapseThreads}
+                      onToggleCollapse={() => setCollapseThreads((value) => !value)}
+                      onSelect={(message) => void selectMessage(message)}
+                      onToggleStar={(message) => void toggleStar(message)}
+                      onLoadMore={() => void loadMore()}
+                      accounts={boot.accounts}
+                      accountFilter={accountFilter}
+                      onAccountFilter={setAccountFilter}
+                      showAccounts={showAccounts}
+                      now={now}
+                      notifPermission={notifPermission}
+                      onFixNotifications={fixNotifications}
+                    />
+
+                    {detailError && !detail && !detailLoading && (
+                      <section className="panel reader" aria-label="Просмотр письма">
+                        <div className="reader-empty">
+                          <span className="empty-orb big">
+                            <Icon name="alert" size={30} />
+                          </span>
+                          <h2>Не удалось открыть письмо</h2>
+                          <p>{detailError}</p>
+                          <button type="button" className="btn ghost" onClick={clearSelection}>
+                            <span>Закрыть</span>
+                          </button>
+                        </div>
+                      </section>
+                    )}
+
+                    {!(detailError && !detail && !detailLoading) && (
+                      <Reader
+                        detail={detail}
+                        loading={readerBusy}
+                        dark={theme === "dark"}
+                        showAccounts={showAccounts}
+                        onBack={clearSelection}
+                        onReply={() => detail && openCompose(detail)}
+                        onToggleStar={() => detail && void toggleStar(detail.summary)}
+                        onToggleSeen={() => detail && void toggleSeen(detail.summary)}
+                        onArchive={() => detail && void archiveMessage(detail.summary)}
+                        onTrash={() => detail && void trashMessage(detail.summary)}
+                        onExternalLink={onExternalLink}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <Welcome
+                    logo={logo}
+                    supported={boot.real_accounts_supported}
+                    supportNote={boot.real_accounts_note}
+                    onConnect={openConnect}
+                  />
+                )}
+              </div>
             </div>
-          </section>
-        )}
+          )}
 
-        {!(detailError && !detail && !detailLoading) && (
-          <Reader
-            detail={detail}
-            loading={readerBusy}
-            dark={theme === "dark"}
-            showAccounts={showAccounts}
-            onBack={clearSelection}
-            onReply={() => detail && openCompose(detail)}
-            onToggleStar={() => detail && void toggleStar(detail.summary)}
-            onToggleSeen={() => detail && void toggleSeen(detail.summary)}
-            onArchive={() => detail && void archiveMessage(detail.summary)}
-            onTrash={() => detail && void trashMessage(detail.summary)}
-            onExternalLink={onExternalLink}
-          />
-        )}
-          </>
-        ) : (
-          <Welcome
-            supported={boot.real_accounts_supported}
-            supportNote={boot.real_accounts_note}
-            onConnect={openConnect}
-          />
-        )}
+          {tab === "whatsnew" && (
+            <WhatsNew version={boot.version} hasUnseen={whatsNewUnseen} />
+          )}
+
+          {tab === "settings" && (
+            <Settings
+              theme={theme}
+              accent={accent}
+              logo={logo}
+              onThemeChange={setTheme}
+              onAccentChange={setAccent}
+              onLogoChange={setLogo}
+              notifPermission={notifPermission}
+              onFixNotifications={fixNotifications}
+              onNotify={notify}
+              section={settingsSection}
+              onSectionChange={setSettingsSection}
+              accounts={boot.accounts}
+              realSupported={boot.real_accounts_supported}
+              supportNote={boot.real_accounts_note}
+              onConnect={openConnectFromSettings}
+              onRemoveAccount={handleRemoveAccount}
+            />
+          )}
+
+          {tab === "about" && (
+            <About
+              version={boot.version}
+              logo={logo}
+              accounts={boot.accounts}
+              updateInfo={updateInfo}
+              checkingUpdate={checkingUpdate}
+              updateCheck={updateCheck}
+              onCheckUpdates={() => void checkUpdates(true)}
+              onOpenUpdateDialog={() => setUpdateOpen(true)}
+              onOpenReleases={() => void openReleases()}
+              onOpenAllReleases={() => void openAllReleases()}
+            />
+          )}
+        </main>
       </div>
 
       {toast && (
@@ -1491,30 +1699,6 @@ export default function App() {
         />
       )}
 
-      {settingsOpen && (
-        <Settings
-          version={boot.version}
-          theme={theme}
-          accent={accent}
-          onThemeChange={setTheme}
-          onAccentChange={setAccent}
-          notifPermission={notifPermission}
-          onFixNotifications={fixNotifications}
-          onClose={closeSettings}
-          onNotify={notify}
-          initialTab={settingsTab}
-          accounts={boot.accounts}
-          realSupported={boot.real_accounts_supported}
-          supportNote={boot.real_accounts_note}
-          onConnect={openConnectFromSettings}
-          onRemoveAccount={handleRemoveAccount}
-          onOpenGithub={() => void openGithub()}
-          onOpenReleases={() => void openReleases()}
-          onCheckUpdates={() => void checkUpdates(true)}
-          checkingUpdate={checkingUpdate}
-        />
-      )}
-
       {connectOpen && (
         <ConnectWizard
           supported={boot.real_accounts_supported}
@@ -1524,31 +1708,15 @@ export default function App() {
         />
       )}
 
-      {whatsNewOpen && (
-        <WhatsNew
-          version={boot.version}
-          hasUnseen={whatsNewUnseen}
-          onClose={closeWhatsNew}
-          onOpenGithub={() => void openGithub()}
-          updateAction={
-            isAndroid
-              ? { label: "Релизы для Android", onClick: () => void openReleases() }
-              : {
-                  label: checkingUpdate ? "Проверяем…" : "Проверить обновления",
-                  onClick: () => void checkUpdates(true),
-                  busy: checkingUpdate,
-                }
-          }
-        />
-      )}
-
       {updateOpen && updateInfo && updateInfo.available && (
         <UpdateDialog
           info={updateInfo}
+          phase={updatePhase}
           progress={updateProgress}
-          installing={updateInstalling}
           error={updateError}
+          onDownload={() => void downloadUpdate()}
           onInstall={() => void installUpdate()}
+          onOpenReleasePage={() => void openReleases()}
           onClose={closeUpdateDialog}
         />
       )}

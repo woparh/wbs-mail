@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { api, errorText } from "../api";
-import { formatRelative, initials, plural, providerLabel } from "../format";
+import { formatRelative, plural, providerLabel } from "../format";
 import { Icon, LogoMark, type IconName } from "../icons";
+import { LOGO_VARIANTS, type LogoVariant } from "../logo";
 import { ACCENTS, type ThemeMode } from "../themes";
 import { LEGAL_DOCS, LEGAL_ORDER, type LegalDocId } from "../legal";
 import { LegalDialog } from "./LegalDialog";
-import type { AccountOverview, Bootstrap } from "../types";
+import { HubToggle, PageHead, SetGroup } from "./HubChrome";
+import { ProviderLogo } from "./ProviderLogo";
+import type { AccountOverview } from "../types";
 import {
   isAndroid,
   openAndroidNotificationSettings,
@@ -13,43 +16,47 @@ import {
   type NotificationPermissionState,
 } from "../platform";
 
-export type SettingsTab =
+export type SettingsSection =
   | "accounts"
   | "appearance"
   | "notifications"
   | "startup"
-  | "about";
+  | "documents";
 
 interface SettingsProps {
-  version: string;
   theme: ThemeMode;
   accent: string;
+  logo: LogoVariant;
   onThemeChange: (theme: ThemeMode) => void;
   onAccentChange: (accent: string) => void;
+  onLogoChange: (logo: LogoVariant) => void;
   notifPermission: NotificationPermissionState | "unsupported";
   onFixNotifications: () => void;
-  onClose: () => void;
   onNotify: (kind: "ok" | "err" | "info", text: string) => void;
-  initialTab?: SettingsTab;
+  section: SettingsSection;
+  onSectionChange: (section: SettingsSection) => void;
   accounts: AccountOverview[];
   realSupported: boolean;
   supportNote: string | null;
   onConnect: () => void;
-  /** Removes a real mailbox and returns the fresh bootstrap (or rejects with a Russian error). */
-  onRemoveAccount: (accountId: string) => Promise<Bootstrap>;
-  onOpenGithub: () => void;
-  onOpenReleases: () => void;
-  onCheckUpdates: () => void;
-  checkingUpdate: boolean;
+  onRemoveAccount: (accountId: string) => Promise<unknown>;
 }
 
-const TABS: Array<{ id: SettingsTab; label: string; icon: IconName }> = [
-  { id: "accounts", label: "Почта", icon: "mail" },
-  { id: "appearance", label: "Оформление", icon: "palette" },
-  { id: "notifications", label: "Уведомления", icon: "bell" },
-  { id: "startup", label: "Запуск", icon: "rocket" },
-  { id: "about", label: "О программе", icon: "info" },
+const CATS: Array<{ id: SettingsSection; label: string; icon: IconName; color: string }> = [
+  { id: "accounts", label: "Почта", icon: "mail", color: "#67e8f9" },
+  { id: "appearance", label: "Оформление", icon: "palette", color: "#c4b5fd" },
+  { id: "notifications", label: "Уведомления", icon: "bell", color: "#6ee7b7" },
+  { id: "startup", label: "Запуск", icon: "rocket", color: "#f9a8d4" },
+  { id: "documents", label: "Документы", icon: "shield", color: "#fcd34d" },
 ];
+
+const GROUP_HAY: Record<SettingsSection, string> = {
+  accounts: "почта почтовые ящики подключить добавить удалить gmail яндекс vk mail outlook icloud yahoo imap пароль приложение",
+  appearance: "оформление тема тёмная светлая акцент палитра цвет логотип логотипчик конверт стекло",
+  notifications: "уведомления письма колокольчик windows android разрешение новые письма",
+  startup: "запуск автозапуск windows виндовс старт вход включение компьютера",
+  documents: "документы лицензия политика конфиденциальность соглашение пользовательское mit сторонние компоненты",
+};
 
 const LEGAL_ICONS: Record<LegalDocId, IconName> = {
   privacy: "shield",
@@ -60,38 +67,34 @@ const LEGAL_ICONS: Record<LegalDocId, IconName> = {
 
 function permissionLabel(state: NotificationPermissionState | "unsupported"): string {
   if (isAndroid) {
-    if (state === "granted") return "Включены";
-    if (state === "prompt") return "Ещё не запрашивались";
-    return "Выключены";
+    if (state === "granted") return "Уведомления включены";
+    if (state === "prompt") return "Уведомления ещё не запрашивались";
+    return "Уведомления выключены";
   }
   return "Системные уведомления Windows";
 }
 
+/** Full-page «Настройки» in the WBS Kit hub format with WBS Mail categories. */
 export function Settings({
-  version,
   theme,
   accent,
+  logo,
   onThemeChange,
   onAccentChange,
+  onLogoChange,
   notifPermission,
   onFixNotifications,
-  onClose,
   onNotify,
-  initialTab = "appearance",
+  section,
+  onSectionChange,
   accounts,
   realSupported,
   supportNote,
   onConnect,
   onRemoveAccount,
-  onOpenGithub,
-  onOpenReleases,
-  onCheckUpdates,
-  checkingUpdate,
 }: SettingsProps) {
-  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [legalDoc, setLegalDoc] = useState<LegalDocId | null>(null);
-  const legalDocRef = useRef<LegalDocId | null>(legalDoc);
-  legalDocRef.current = legalDoc;
+  const [query, setQuery] = useState("");
   const [autostart, setAutostart] = useState<{
     supported: boolean;
     enabled: boolean;
@@ -106,6 +109,16 @@ export function Settings({
   );
   const realAccounts = accounts;
 
+  const q = query.trim().toLowerCase();
+  const words = q.split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3);
+  const match = (hay: string) => {
+    if (!q) return true;
+    const value = hay.toLowerCase();
+    if (!words.length) return value.includes(q);
+    return words.some((word) => value.includes(word));
+  };
+  const force = (id: SettingsSection) => (q ? match(GROUP_HAY[id]) : undefined);
+
   useEffect(() => {
     if (
       confirmDeleteId &&
@@ -114,31 +127,6 @@ export function Settings({
       setConfirmDeleteId(null);
     }
   }, [accounts, confirmDeleteId]);
-
-  const removeAccount = async (overview: AccountOverview) => {
-    const account = overview.account;
-    if (removingId) return;
-    setRemovingId(account.id);
-    setRemoveError(null);
-    try {
-      await onRemoveAccount(account.id);
-      setConfirmDeleteId(null);
-      onNotify("ok", `Ящик ${account.email} удалён`);
-    } catch (error) {
-      setRemoveError({ accountId: account.id, message: errorText(error) });
-    } finally {
-      setRemovingId(null);
-    }
-  };
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      // The legal reader on top handles its own Escape; close only the settings window.
-      if (event.key === "Escape" && !legalDocRef.current) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   useEffect(() => {
     if (isAndroid) return;
@@ -156,12 +144,28 @@ export function Settings({
     };
   }, []);
 
-  const toggleAutostart = async () => {
+  const removeAccount = async (overview: AccountOverview) => {
+    const account = overview.account;
+    if (removingId) return;
+    setRemovingId(account.id);
+    setRemoveError(null);
+    try {
+      await onRemoveAccount(account.id);
+      setConfirmDeleteId(null);
+      onNotify("ok", `Ящик ${account.email} удалён`);
+    } catch (error) {
+      setRemoveError({ accountId: account.id, message: errorText(error) });
+    } finally {
+      setRemovingId(null);
+    }
+  };
+
+  const toggleAutostart = async (nextEnabled: boolean) => {
     if (!autostart || !autostart.supported || autostartBusy) return;
     setAutostartBusy(true);
     setAutostartError(null);
     try {
-      const next = await api.setAutostart(!autostart.enabled);
+      const next = await api.setAutostart(nextEnabled);
       setAutostart(next);
       onNotify(
         "ok",
@@ -195,55 +199,66 @@ export function Settings({
     notifPermission === "granted" || (!isAndroid && notifPermission === "unsupported");
 
   return (
-    <div
-      className="modal-backdrop settings-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="settings panel" role="dialog" aria-modal="true" aria-label="Настройки">
-        <div className="settings-head">
-          <div className="compose-title">
-            <span className="compose-icon">
-              <Icon name="settings" size={17} />
-            </span>
-            <div>
-              <h2>Настройки</h2>
-              <p className="settings-sub">WBS Mail · версия {version}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onClose}
-            aria-label="Закрыть настройки"
-            title="Закрыть"
-          >
-            <Icon name="x" size={18} />
-          </button>
-        </div>
+    <div className="page page--settings">
+      <PageHead title="Настройки" sub="Всё сохраняется сразу." />
 
-        <div className="settings-body">
-          <div className="settings-tabs" role="tablist" aria-label="Разделы настроек">
-            {TABS.map((item) => (
+      <div className="set-layout">
+        <nav className={`set-nav glass${q ? " off" : ""}`} aria-label="Разделы настроек">
+          {CATS.map((item) => {
+            const active = !q && section === item.id;
+            return (
               <button
                 key={item.id}
                 type="button"
-                role="tab"
-                aria-selected={tab === item.id}
-                className={`settings-tab ${tab === item.id ? "active" : ""}`}
-                onClick={() => setTab(item.id)}
+                className={`set-nav-item${active ? " active" : ""}`}
+                disabled={!!q}
+                tabIndex={q ? -1 : 0}
+                aria-current={active ? "page" : undefined}
+                onClick={() => {
+                  if (!q) onSectionChange(item.id);
+                }}
               >
-                <Icon name={item.icon} size={17} />
-                <span>{item.label}</span>
+                <span className="set-nav-ico" style={{ color: item.color }}>
+                  <Icon name={item.icon} size={16} />
+                </span>
+                <span className="set-nav-txt">{item.label}</span>
               </button>
-            ))}
+            );
+          })}
+        </nav>
+
+        <div className="set-main">
+          <div className="set-search">
+            <input
+              className="field"
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Поиск по настройкам — например, «тема», «уведомления», «ящик»"
+              aria-label="Поиск по настройкам"
+              spellCheck={false}
+            />
+            {query && (
+              <button type="button" className="btn sm ghost" onClick={() => setQuery("")}>
+                Очистить
+              </button>
+            )}
           </div>
 
-          <div className="settings-content" role="tabpanel">
-            {tab === "accounts" && (
-              <section className="settings-pane accounts-pane">
+          <div
+            className={`set-cols${q ? "" : " cat-mode"}`}
+            data-sec={q ? "all" : section}
+          >
+            <SetGroup
+              id="accounts"
+              icon="mail"
+              color="#67e8f9"
+              title="Почтовые ящики"
+              sub="Подключение, список и удаление"
+              focus={!q && section === "accounts"}
+              forceOpen={force("accounts")}
+            >
+              <div className="accounts-pane hub-accounts set-full">
                 {!realSupported ? (
                   <div className="accounts-empty panel-inset">
                     <span className="accounts-empty-icon">
@@ -311,13 +326,10 @@ export function Settings({
                             <div className="accounts-card-row">
                               <span
                                 className="accounts-card-avatar"
-                                style={{
-                                  background: `color-mix(in srgb, ${account.color} 24%, transparent)`,
-                                  color: account.color,
-                                  borderColor: `color-mix(in srgb, ${account.color} 48%, transparent)`,
-                                }}
+                                style={{ "--pcolor": account.color } as CSSProperties}
+                                aria-hidden="true"
                               >
-                                {initials(account.display_name, account.email)}
+                                <ProviderLogo provider={account.provider} size={22} />
                               </span>
                               <div className="accounts-card-text">
                                 <strong>
@@ -426,12 +438,20 @@ export function Settings({
                     </div>
                   </>
                 )}
-              </section>
-            )}
+              </div>
+            </SetGroup>
 
-            {tab === "appearance" && (
-              <section className="settings-pane">
-                <h3>Тема</h3>
+            <SetGroup
+              id="appearance"
+              icon="palette"
+              color="#c4b5fd"
+              title="Оформление"
+              sub={`Тема, акцент и логотип${accent ? ` · палитра «${ACCENTS.find((item) => item.id === accent)?.label ?? accent}»` : ""}`}
+              focus={!q && section === "appearance"}
+              forceOpen={force("appearance")}
+            >
+              <div className="set-col set-full">
+                <span className="label">Тема</span>
                 <div className="theme-cards">
                   <button
                     type="button"
@@ -444,7 +464,7 @@ export function Settings({
                     </span>
                     <span>
                       <strong>Тёмная</strong>
-                      <small>Глубокий синий и аметист</small>
+                      <small>Глубокий синий и мягкое стекло</small>
                     </span>
                   </button>
                   <button
@@ -462,245 +482,234 @@ export function Settings({
                     </span>
                   </button>
                 </div>
+              </div>
 
-                <h3>Акцент</h3>
-                <div className="settings-accents">
-                  {ACCENTS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`accent-card ${accent === item.id ? "active" : ""}`}
-                      onClick={() => onAccentChange(item.id)}
-                      aria-pressed={accent === item.id}
-                    >
-                      <span
-                        className="accent-dot"
-                        style={{
-                          background: `linear-gradient(135deg, ${item.from}, ${item.via} 55%, ${item.to})`,
-                        }}
+              <div className="set-col set-full">
+                <span className="label">Акцент</span>
+                <div className="pal-grid" role="radiogroup" aria-label="Акцент">
+                  {ACCENTS.map((item) => {
+                    const on = accent === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        className={`pal-card${on ? " active" : ""}`}
+                        onClick={() => onAccentChange(item.id)}
                       >
-                        {accent === item.id && <Icon name="check" size={13} strokeWidth={2.6} />}
-                      </span>
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
+                        <span
+                          className="pal-sw"
+                          style={{
+                            background: `linear-gradient(135deg, ${item.from} 0%, ${item.via} 48%, ${item.to} 100%)`,
+                          }}
+                          aria-hidden="true"
+                        />
+                        <span className="pal-name">{item.label}</span>
+                        {on && (
+                          <span className="pal-check" aria-hidden="true">
+                            <Icon name="check" size={11} strokeWidth={3} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
+              </div>
 
-                <div className="settings-glass-note">
-                  <span className="settings-glass-dot" aria-hidden="true" />
-                  <p>
+              <div className="set-col set-full">
+                <span className="label">Логотип</span>
+                <div className="logo-cards" role="radiogroup" aria-label="Выбор логотипа WBS Mail">
+                  {LOGO_VARIANTS.map((item) => {
+                    const on = logo === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        className={`logo-card ${on ? "active" : ""}`}
+                        onClick={() => onLogoChange(item.id)}
+                        title={item.hint}
+                      >
+                        <span className="logo-card-preview">
+                          <LogoMark size={54} variant={item.id} />
+                        </span>
+                        <span className="logo-card-text">
+                          <strong>{item.label}</strong>
+                          <small>{item.hint}</small>
+                        </span>
+                        {on && (
+                          <span className="logo-card-check" aria-hidden="true">
+                            <Icon name="check" size={11} strokeWidth={2.6} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="settings-glass-note set-full">
+                <span className="settings-glass-dot" aria-hidden="true" />
+                <p>
+                  {isAndroid
+                    ? "На Android интерфейс использует выбранный акцент, логотип и полупрозрачные панели."
+                    : "Жидкое стекло: окно прозрачное, а размытие фона делает сама Windows. Светлая и тёмная темы меняют оттенок стекла. Акцент, тема и логотип сохраняются между запусками."}
+                </p>
+              </div>
+            </SetGroup>
+
+            <SetGroup
+              id="notifications"
+              icon="bell"
+              color="#6ee7b7"
+              title="Уведомления"
+              sub="О новых письмах — системными карточками"
+              focus={!q && section === "notifications"}
+              forceOpen={force("notifications")}
+            >
+              <div className="set-row">
+                <div className="txt">
+                  <b>{permissionLabel(notifPermission)}</b>
+                  <small>
+                    О новых письмах сообщают только системные уведомления — фирменная карточка
+                    WBS Mail. Внутри приложения баннеров нет. Нажатие на уведомление открывает
+                    письмо.
+                  </small>
+                </div>
+                <span className={`status-pill ${permissionOn ? "on" : "off"}`}>
+                  <i />
+                  {permissionOn ? "Активны" : "Выключены"}
+                </span>
+              </div>
+              <div className="set-col">
+                <button type="button" className="btn" onClick={() => void openNotificationPrefs()}>
+                  <Icon name="bell" size={15} />
+                  <span>
                     {isAndroid
-                      ? "На Android интерфейс использует собственное аметистовое свечение и полупрозрачные панели."
-                      : "Жидкое стекло: окно прозрачное, а размытие фона делает сама Windows. Светлая и тёмная темы меняют оттенок стекла."}
-                  </p>
-                </div>
-              </section>
-            )}
+                      ? notifPermission === "prompt"
+                        ? "Разрешить уведомления"
+                        : "Настройки уведомлений"
+                      : "Настройки уведомлений Windows"}
+                  </span>
+                </button>
+              </div>
+              <div className="hint set-full">
+                {isAndroid
+                  ? "Если уведомления выключены, включите их в параметрах приложения. При отказе в разрешении система больше не показывает запрос — поможет только экран настроек."
+                  : "Если карточки не появляются, проверьте в параметрах Windows, что уведомления для WBS Mail включены и не действует режим «Не беспокоить»."}
+              </div>
+            </SetGroup>
 
-            {tab === "notifications" && (
-              <section className="settings-pane">
-                <h3>Уведомления о новых письмах</h3>
-                <div className="setting-card">
-                  <div className="setting-row">
-                    <div className="setting-row-text">
-                      <strong>{permissionLabel(notifPermission)}</strong>
-                      <p>
-                        О новых письмах сообщают только системные уведомления — фирменная карточка
-                        WBS Mail. Внутри приложения баннеров нет. Нажатие на уведомление открывает
-                        письмо.
-                      </p>
-                    </div>
-                    <span className={`status-pill ${permissionOn ? "on" : "off"}`}>
-                      <span className="status-dot" />
-                      {permissionOn ? "Активны" : "Выключены"}
-                    </span>
-                  </div>
-                  <div className="setting-actions">
-                    <button type="button" className="btn" onClick={() => void openNotificationPrefs()}>
-                      <Icon name="bell" size={15} />
-                      <span>
-                        {isAndroid
-                          ? notifPermission === "prompt"
-                            ? "Разрешить уведомления"
-                            : "Настройки уведомлений"
-                          : "Настройки уведомлений Windows"}
-                      </span>
-                    </button>
-                  </div>
+            <SetGroup
+              id="startup"
+              icon="rocket"
+              color="#f9a8d4"
+              title="Запуск"
+              sub="Автозапуск вместе с Windows"
+              focus={!q && section === "startup"}
+              forceOpen={force("startup")}
+            >
+              {isAndroid ? (
+                <div className="hint set-full">
+                  На Android автозапуск не требуется: WBS Mail запускается с рабочего стола или из
+                  списка приложений. Уведомления приходят, пока приложение открыто.
                 </div>
-                <p className="settings-note">
-                  {isAndroid
-                    ? "Если уведомления выключены, включите их в параметрах приложения. При отказе в разрешении система больше не показывает запрос — поможет только экран настроек."
-                    : "Если карточки не появляются, проверьте в параметрах Windows, что уведомления для WBS Mail включены и не действует режим «Не беспокоить»."}
+              ) : autostartError && !autostart ? (
+                <div className="compose-error set-full" role="alert">
+                  <Icon name="alert" size={15} />
+                  <span>{autostartError}</span>
+                </div>
+              ) : !autostart ? (
+                <p className="splash-note set-full">
+                  <Icon name="spinner" size={16} className="spin" />
+                  Проверяем автозапуск…
                 </p>
-              </section>
-            )}
-
-            {tab === "startup" && (
-              <section className="settings-pane">
-                <h3>Запуск приложения</h3>
-                {isAndroid ? (
-                  <p className="settings-note">
-                    На Android автозапуск не требуется: WBS Mail запускается с рабочего стола или из
-                    списка приложений. Уведомления приходят, пока приложение открыто.
-                  </p>
-                ) : autostartError && !autostart ? (
-                  <div className="compose-error" role="alert">
-                    <Icon name="alert" size={15} />
-                    <span>{autostartError}</span>
-                  </div>
-                ) : !autostart ? (
-                  <p className="splash-note">
-                    <Icon name="spinner" size={16} className="spin" />
-                    Проверяем автозапуск…
-                  </p>
-                ) : (
-                  <>
-                    <div className="setting-card">
-                      <div className="setting-row">
-                        <div className="setting-row-text">
-                          <strong>Запускать WBS Mail при входе в Windows</strong>
-                          <p>
-                            {autostart.supported
-                              ? "Добавляет WBS Mail в автозагрузку текущего пользователя. Права администратора не нужны, отключается здесь же."
-                              : "Автозапуск поддерживается только в Windows."}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={autostart.enabled}
-                          aria-label="Запускать WBS Mail при входе в Windows"
-                          className={`switch ${autostart.enabled ? "on" : ""}`}
-                          disabled={!autostart.supported || autostartBusy}
-                          onClick={() => void toggleAutostart()}
-                        >
-                          <span className="switch-thumb" />
-                        </button>
-                      </div>
+              ) : (
+                <>
+                  <div className="set-row">
+                    <div className="txt">
+                      <b>Запускать WBS Mail при входе в Windows</b>
+                      <small>
+                        {autostart.supported
+                          ? "Добавляет WBS Mail в автозагрузку текущего пользователя. Права администратора не нужны, отключается здесь же."
+                          : "Автозапуск поддерживается только в Windows."}
+                      </small>
                     </div>
-                    {autostart.command && (
-                      <>
-                        <h3>Команда автозапуска</h3>
-                        <code className="settings-code">{autostart.command}</code>
-                      </>
-                    )}
-                    {autostartError && (
-                      <div className="compose-error" role="alert">
-                        <Icon name="alert" size={15} />
-                        <span>{autostartError}</span>
-                      </div>
-                    )}
-                    <p className="settings-note">
-                      Запись хранится только в вашем профиле: раздел реестра
-                      <code> HKCU\Software\Microsoft\Windows\CurrentVersion\Run</code>, значение
-                      «WBS Mail».
-                    </p>
-                  </>
-                )}
-              </section>
-            )}
-
-            {tab === "about" && (
-              <section className="settings-pane">
-                <div className="about-card">
-                  <LogoMark size={64} />
-                  <div>
-                    <h3>
-                      <span className="brand-soft">WB</span>
-                      <span className="brand-violet">S</span>
-                      <span className="brand-soft"> Mail</span>
-                    </h3>
-                    <p>Версия {version}</p>
+                    <HubToggle
+                      on={autostart.enabled}
+                      onChange={(next) => void toggleAutostart(next)}
+                      disabled={!autostart.supported || autostartBusy}
+                      label="Запускать WBS Mail при входе в Windows"
+                    />
                   </div>
-                </div>
-                <dl className="about-facts">
-                  <div>
-                    <dt>Движок</dt>
-                    <dd>Rust · единая лента, цепочки, поиск, вложения</dd>
-                  </div>
-                  <div>
-                    <dt>Интерфейс</dt>
-                    <dd>Tauri 2 · React 19 · жидкое стекло WBS</dd>
-                  </div>
-                  <div>
-                    <dt>Платформа</dt>
-                    <dd>{isAndroid ? "Android" : "Windows"}</dd>
-                  </div>
-                  <div>
-                    <dt>Ящики</dt>
-                    <dd>
-                      {accounts.length > 0
-                        ? `${accounts.length} ${plural(accounts.length, "ящик", "ящика", "ящиков")} подключено`
-                        : "пока не подключены"}
-                    </dd>
-                  </div>
-                </dl>
-
-                <h3>Обновления и исходный код</h3>
-                <div className="about-actions">
-                  {isAndroid ? (
-                    <button
-                      type="button"
-                      className="btn primary about-action-main"
-                      onClick={onOpenReleases}
-                    >
-                      <Icon name="github" size={16} />
-                      <span>Релизы для Android на GitHub</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn primary about-action-main"
-                      onClick={onCheckUpdates}
-                      disabled={checkingUpdate}
-                    >
-                      <Icon
-                        name={checkingUpdate ? "spinner" : "download"}
-                        size={16}
-                        className={checkingUpdate ? "spin" : undefined}
-                      />
-                      <span>{checkingUpdate ? "Проверяем обновления…" : "Проверить обновления"}</span>
-                    </button>
+                  {autostart.command && (
+                    <div className="set-col set-full">
+                      <span className="label">Команда автозапуска</span>
+                      <code className="settings-code">{autostart.command}</code>
+                    </div>
                   )}
-                  <button type="button" className="btn ghost" onClick={onOpenGithub}>
-                    <Icon name="github" size={15} />
-                    <span>Открыть на GitHub</span>
-                  </button>
-                </div>
-                <p className="settings-note">
-                  {isAndroid
-                    ? "На Android новая версия ставится вручную: скачайте APK со страницы релизов GitHub и установите поверх текущей версии — письма и настройки сохранятся."
-                    : "WBS Mail сам проверяет GitHub Releases при запуске, скачивает подписанный установщик и ставит его поверх текущей версии. Письма, ящики и настройки сохраняются. Исходный код открыт на GitHub."}
-                </p>
+                  {autostartError && (
+                    <div className="compose-error set-full" role="alert">
+                      <Icon name="alert" size={15} />
+                      <span>{autostartError}</span>
+                    </div>
+                  )}
+                  <div className="hint set-full">
+                    Запись хранится только в вашем профиле: раздел реестра{" "}
+                    <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Run</code>, значение «WBS
+                    Mail».
+                  </div>
+                </>
+              )}
+            </SetGroup>
 
-                <h3>Документы</h3>
-                <div className="about-legal">
-                  {LEGAL_ORDER.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className="about-legal-item panel-inset"
-                      onClick={() => setLegalDoc(id)}
-                    >
-                      <span className="about-legal-icon" aria-hidden="true">
-                        <Icon name={LEGAL_ICONS[id]} size={17} />
-                      </span>
-                      <span className="about-legal-text">
-                        <strong>{LEGAL_DOCS[id].title}</strong>
-                        <small>{LEGAL_DOCS[id].subtitle}</small>
-                      </span>
-                      <Icon name="chevron-right" size={16} />
-                    </button>
-                  ))}
-                </div>
-                <p className="settings-note">© 2026 WopBlockStudio (WBS) · wopblockstudio.ru</p>
-              </section>
-            )}
+            <SetGroup
+              id="documents"
+              icon="shield"
+              color="#fcd34d"
+              title="Документы"
+              sub="Лицензия, политика и соглашение"
+              focus={!q && section === "documents"}
+              forceOpen={force("documents")}
+            >
+              <div className="hub-docs set-full">
+                {LEGAL_ORDER.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="hub-doc"
+                    onClick={() => setLegalDoc(id)}
+                  >
+                    <span className="hub-doc-ico" aria-hidden="true">
+                      <Icon name={LEGAL_ICONS[id]} size={16} />
+                    </span>
+                    <span className="hub-doc-txt">
+                      <b>{LEGAL_DOCS[id].title}</b>
+                      <small>{LEGAL_DOCS[id].subtitle}</small>
+                    </span>
+                    <Icon name="chevron-right" size={16} />
+                  </button>
+                ))}
+              </div>
+              <div className="hint set-full">
+                Документы открываются в отдельном полноэкранном окне и доступны без сети.
+              </div>
+            </SetGroup>
           </div>
+
+          {q && (
+            <div className="hint" style={{ marginTop: 12 }}>
+              Показаны только совпадения — очистите поиск, чтобы увидеть все настройки.
+            </div>
+          )}
         </div>
       </div>
-      {legalDoc && <LegalDialog docId={legalDoc} onClose={() => setLegalDoc(null)} />}
+
+      {legalDoc && (
+        <LegalDialog docId={legalDoc} logo={logo} onClose={() => setLegalDoc(null)} />
+      )}
     </div>
   );
 }

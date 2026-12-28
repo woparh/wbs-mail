@@ -1,4 +1,4 @@
-# Архитектура WBS Mail (0.1.4)
+# Архитектура WBS Mail (0.1.5)
 
 Краткая и актуальная карта проекта. История решений по версиям — в репозитории разработки; здесь только то, как всё устроено сейчас.
 
@@ -54,9 +54,10 @@
 ## Автообновление (Windows)
 
 - Плагин `tauri-plugin-updater` подключается только под `#[cfg(windows)]`; в `tauri.conf.json` включён `createUpdaterArtifacts`, прописан публичный ключ и endpoint `https://github.com/woparh/wbs-mail/releases/latest/download/latest.json`.
-- Команда `check_for_update` возвращает `{ available, version, notes, date }`; `install_update` запускает `download_and_install()` и шлёт событие `mail:update-progress` (`{ phase, downloaded, total }`).
-- В интерфейсе: тихая проверка при запуске (~2,6 с), ручная проверка в «Настройки → О программе» и в окне «Что нового», окно `UpdateDialog` с прогрессом, установка через фирменный мастер в тихом режиме (`/P` + `/UPDATE` → встроенный NSIS запускается с `/S`) и перезапуск приложения.
+- Команда `check_for_update` возвращает `{ available, version, notes, date }`. Скачивание и установка разделены: `download_update` скачивает подписанный установщик, проверяет подпись и отдаёт прогресс через `mail:update-progress` (`downloading` → `verifying`), а `install_downloaded_update` повторно проверяет версию и ставит его через фирменный мастер в тихом режиме (`/P` + `/UPDATE` → встроенный NSIS запускается с `/S`).
+- В интерфейсе: тихая проверка при запуске (~2,6 с), ручная проверка в «О программе» и в окне «Что нового». Полоса `.upd-strip` над почтой показывается только при `updateInfo?.available` и без обновления не занимает место. Окно `UpdateDialogs` повторяет поток WBS Kit: `downloading → verifying → ready → installing | error`, затем перезапуск приложения.
 - После запуска новой версии `App.tsx` сравнивает `wbs-mail-last-run-version` с версией из bootstrap и один раз показывает `AfterUpdateDialog`.
+- Настройки интерфейса (тема, акцент, логотип, принятые документы) хранятся в `ui-prefs.json` рядом с базой писем (`load_ui_prefs`/`save_ui_prefs`, атомарная запись) и зеркалируются в localStorage. Оболочка повторяет WBS Kit: `.app-bg.hub-root` + снег + `TitleBar` + плавающий `.rail.glass` + `.content` с полноэкранными «Что нового», «Настройки» и «О программе» (`HubChrome.tsx`, `About.tsx`, `styles/hub.css`). Логотипы почтовых сервисов вместо буквенных аватаров — `components/ProviderLogo.tsx`.
 - Приватный ключ подписи (`TAURI_SIGNING_PRIVATE_KEY`) хранится вне репозитория; в репозитории только публичный ключ.
 - Формат `latest.json`: `version`, `notes`, `pub_date`, `platforms["windows-x86_64"] = { signature, url }`. Установщик в релизе называется `WBS-Mail-<версия>-x64-setup.exe`, рядом лежит `.sig`.
 
@@ -91,7 +92,7 @@ npm run tauri build      # NSIS-основа → target\release\bundle\nsis
 
 # фирменный мастер установки WPF вокруг NSIS и подпись внешнего exe
 $env:TAURI_SIGNING_PRIVATE_KEY = '<путь к ключу или base64>'
-node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.4-x64-setup.exe
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.5-x64-setup.exe
 
 # Android (JDK 21, Android SDK/NDK); выравнивание под 16-килобайтные страницы памяти
 $env:RUSTFLAGS = '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384'
@@ -100,7 +101,7 @@ npm run tauri android build -- --debug --apk --target aarch64               # о
 npm run tauri android build -- --debug --apk --target x86_64                # только эмулятор
 ```
 
-Текущая версия — **0.1.4** (понятное подключение всех почт: кнопки официальных страниц паролей приложений, подсказки и ошибки по сервисам, Outlook без тупика, ссылки и на Android). Предыдущий публичный релиз `v0.1.3` содержал установщик Windows, `.sig`, `latest.json`, универсальный APK (arm64 + armv7 + x86_64), отдельные arm64 и x86_64 APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties`.
+Текущая версия — **0.1.5** (оболочка и полноэкранные разделы в стиле WBS Kit, логотипы почтовых сервисов вместо букв, логотип-конверт WBS и шесть его вариантов, коралловый акцент по умолчанию, надёжное сохранение настроек, окна соглашения/документов и обновления в стиле WBS Kit). Предыдущий публичный релиз `v0.1.4` содержал установщик Windows, `.sig`, `latest.json`, универсальный APK (arm64 + armv7 + x86_64), отдельные arm64 и x86_64 APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties`.
 
 Публикуемые debug-APK — это собранный Tauri APK, из которого убраны отладочные символы нативных библиотек: каждая `lib/<abi>/libwbs_mail_desktop_lib.so` распаковывается, обрабатывается `llvm-strip --strip-debug` из NDK 27 (220 МБ → ~43 МБ на ABI), возвращается в APK без сжатия (`ZIP_STORED`), после чего APK заново выравнивается и подписывается:
 

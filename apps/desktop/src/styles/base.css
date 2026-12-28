@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WBS Mail — Liquid Glass, amethyst by default.
+   WBS Mail — Liquid Glass, coral by default.
    Tokens follow WBS-DESIGN: deep navy surfaces, glass layers, soft rims,
    compact controls, one accent gradient per theme.
    ========================================================================== */
@@ -14,14 +14,14 @@
 
 :root {
   /* WBS canon (D:\WopKit\src\shared\theme.css, Liquid Glass Premium v3). */
-  --accent-rgb: 139 92 246;
-  --accent2-rgb: 34 211 238;
-  --accent-1: #c4a9ff;
-  --accent-2: #8b5cf6;
-  --accent-3: #22d3ee;
-  --accent-ink: #d6c4ff;
+  --accent-rgb: 255 107 91;
+  --accent2-rgb: 255 177 153;
+  --accent-1: #ffb3a3;
+  --accent-2: #ff6b5b;
+  --accent-3: #e23e56;
+  --accent-ink: #ffc9be;
   --accent-text: var(--accent-ink);
-  --grad: linear-gradient(135deg, #c4a9ff 0%, #8b5cf6 46%, #22d3ee 100%);
+  --grad: linear-gradient(135deg, #ffb3a3 0%, #ff6b5b 48%, #e23e56 100%);
 
   --bg-0: #05070f;
   --bg-1: #0a0e1e;
@@ -65,7 +65,7 @@
     "Roboto", sans-serif;
 }
 
-/* ----- Accent themes: the seven WBS palettes, amethyst by default ----- */
+/* ----- Accent themes: the seven WBS palettes, coral by default ----- */
 :root[data-accent="amethyst"] {
   --accent-rgb: 139 92 246;
   --accent2-rgb: 34 211 238;
@@ -647,8 +647,17 @@ p {
   filter: drop-shadow(0 8px 16px -4px rgb(var(--accent-rgb) / 0.65));
 }
 .logo-mark {
-  display: inline-flex;
+  display: inline-grid;
+  place-items: center;
   flex: 0 0 auto;
+  line-height: 0;
+  vertical-align: middle;
+}
+.logo-mark svg {
+  display: block;
+}
+.logo-mark[data-variant="white"] {
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.32));
 }
 .compose-btn {
   width: 44px;
@@ -749,4 +758,8 @@ p {
   flex-direction: column;
   align-items: center;
   gap: 6px;
+}
+.provider-logo {
+  display: block;
+  flex: none;
 }

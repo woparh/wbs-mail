@@ -1,7 +1,9 @@
 import { Icon, LogoMark } from "../icons";
+import { DEFAULT_LOGO, type LogoVariant } from "../logo";
 import { secretStoreLabel } from "../platform";
 
 interface WelcomeProps {
+  logo?: LogoVariant;
   supported: boolean;
   supportNote: string | null;
   onConnect: () => void;
@@ -11,12 +13,12 @@ interface WelcomeProps {
  * Shown on a fresh install (or after the last mailbox is removed): WBS Mail no longer ships
  * fictional demo mail, so the empty workspace invites the user to connect a real mailbox.
  */
-export function Welcome({ supported, supportNote, onConnect }: WelcomeProps) {
+export function Welcome({ logo = DEFAULT_LOGO, supported, supportNote, onConnect }: WelcomeProps) {
   return (
     <section className="panel welcome" aria-label="Добро пожаловать в WBS Mail">
       <div className="welcome-inner">
         <span className="welcome-mark">
-          <LogoMark size={76} />
+          <LogoMark size={104} variant={logo} />
         </span>
         <h2>Добро пожаловать в WBS Mail</h2>
         {supported ? (

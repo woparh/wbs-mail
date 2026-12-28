@@ -17,11 +17,11 @@ import { Icon, type IconName } from "../icons";
 import {
   displaySenderName,
   formatListDate,
-  initials,
   plural,
   providerLabel,
   roleLabel,
 } from "../format";
+import { ProviderLogo } from "./ProviderLogo";
 
 export type ListFilter = "all" | "unread" | "flagged";
 
@@ -328,9 +328,6 @@ export function MessageList({
           const senderName = counterpart
             ? `Кому: ${displaySenderName(counterpart)}`
             : displaySenderName(message.from);
-          const avatarSeed = counterpart
-            ? displaySenderName(counterpart)
-            : message.from.name?.trim() || message.from.email;
           const providerStyle = { "--pcolor": message.account_color } as CSSProperties;
           return (
             <div
@@ -343,7 +340,7 @@ export function MessageList({
               onKeyDown={(event) => onRowKey(event, message)}
             >
               <span className="msg-avatar" style={providerStyle} aria-hidden="true">
-                {initials(avatarSeed, message.from.email)}
+                <ProviderLogo provider={message.provider} size={22} />
               </span>
               <div className="msg-main">
                 <div className="msg-top">

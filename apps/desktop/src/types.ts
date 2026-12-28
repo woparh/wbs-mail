@@ -321,11 +321,24 @@ export interface UpdateInfo {
   date: string | null;
 }
 
-/** Progress event emitted by the Windows updater while downloading/installing. */
+/** Progressive phases of the Windows updater, mirroring WBS Kit. */
+export type UpdatePhase = "idle" | "downloading" | "verifying" | "ready" | "installing" | "error";
+
+/** Progress event emitted by the Windows updater while downloading/verifying/installing. */
 export interface UpdateProgress {
-  phase: "downloading" | "installing";
+  phase: "downloading" | "verifying" | "installing";
   downloaded: number;
   total: number | null;
+}
+
+/** Durable UI preferences stored in app data next to the mailbox database. */
+export interface UiPrefs {
+  theme?: string | null;
+  accent?: string | null;
+  logo?: string | null;
+  legal_accepted?: string | null;
+  whats_new_seen?: string | null;
+  last_run_version?: string | null;
 }
 
 /** Roles shown in the navigation rail. */

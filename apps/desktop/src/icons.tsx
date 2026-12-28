@@ -1,4 +1,5 @@
-import { useId, type ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
+import { normalizeLogo, type LogoVariant } from "./logo";
 
 export type IconName =
   | "inbox"
@@ -35,6 +36,8 @@ export type IconName =
   | "layers"
   | "folder"
   | "download"
+  | "external-link"
+  | "zap"
   | "settings"
   | "rocket"
   | "sparkles"
@@ -218,6 +221,16 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M12 15V3" />
     </>
   ),
+  "external-link": (
+    <>
+      <path d="M15 3h6v6" />
+      <path d="M10 14 21 3" />
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+    </>
+  ),
+  zap: (
+    <path d="M13 2 3 14h8l-1 8 11-13h-8l1-7z" />
+  ),
   settings: (
     <>
       <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
@@ -268,13 +281,22 @@ interface IconProps {
   className?: string;
   filled?: boolean;
   strokeWidth?: number;
+  style?: CSSProperties;
 }
 
-export function Icon({ name, size = 18, className, filled, strokeWidth = 1.75 }: IconProps) {
+export function Icon({
+  name,
+  size = 18,
+  className,
+  filled,
+  strokeWidth = 1.75,
+  style,
+}: IconProps) {
   const isStar = name === "star";
   return (
     <svg
       className={className}
+      style={style}
       width={size}
       height={size}
       viewBox="0 0 24 24"
@@ -302,74 +324,209 @@ export function Wordmark({ tail = " Mail" }: { tail?: string }) {
   );
 }
 
-/** WBS Mail mark: a postmark ring with the W monogram and cancellation waves on the canon
- *  amethyst gradient tile. The same geometry is used for the desktop icon and Android launcher. */
-export function LogoMark({ size = 38 }: { size?: number }) {
+type LogoPalette = {
+  tile: [string, string, string];
+  w: string;
+  s: string;
+  shadow: string;
+  envFill: string;
+  envStroke: string;
+  rim: string;
+  glow: string;
+  glowOpacity: number;
+  highlightOpacity: number;
+  stars?: boolean;
+};
+
+const LOGO_PALETTES: Record<LogoVariant, LogoPalette> = {
+  coral: {
+    tile: ["#ffc2b4", "#ff6b5b", "#d83252"],
+    w: "#fffaf7",
+    s: "#c9a9ff",
+    shadow: "#5e1422",
+    envFill: "rgba(255,255,255,0.10)",
+    envStroke: "rgba(255,255,255,0.42)",
+    rim: "rgba(255,255,255,0.62)",
+    glow: "#ffd7c9",
+    glowOpacity: 0.28,
+    highlightOpacity: 0.24,
+  },
+  ink: {
+    tile: ["#4a5263", "#1d222d", "#05070c"],
+    w: "#ffffff",
+    s: "#b794ff",
+    shadow: "#000000",
+    envFill: "rgba(255,255,255,0.07)",
+    envStroke: "rgba(255,255,255,0.34)",
+    rim: "rgba(255,255,255,0.48)",
+    glow: "#8899bb",
+    glowOpacity: 0.22,
+    highlightOpacity: 0.18,
+  },
+  white: {
+    tile: ["#ffffff", "#f3f6fc", "#d9e1ef"],
+    w: "#182035",
+    s: "#7c3aed",
+    shadow: "rgba(255,255,255,0.7)",
+    envFill: "rgba(24,32,53,0.055)",
+    envStroke: "rgba(24,32,53,0.34)",
+    rim: "rgba(255,255,255,0.95)",
+    glow: "#b7c6e4",
+    glowOpacity: 0.24,
+    highlightOpacity: 0.5,
+  },
+  blue: {
+    tile: ["#93dcff", "#3b82f6", "#172f83"],
+    w: "#f8fbff",
+    s: "#cbb4ff",
+    shadow: "#081a4a",
+    envFill: "rgba(255,255,255,0.11)",
+    envStroke: "rgba(255,255,255,0.44)",
+    rim: "rgba(255,255,255,0.60)",
+    glow: "#bae6fd",
+    glowOpacity: 0.26,
+    highlightOpacity: 0.25,
+  },
+  space: {
+    tile: ["#31276f", "#1a1748", "#060817"],
+    w: "#f8f5ff",
+    s: "#c4a3ff",
+    shadow: "#02030c",
+    envFill: "rgba(167,139,250,0.12)",
+    envStroke: "rgba(203,213,255,0.46)",
+    rim: "rgba(196,181,253,0.58)",
+    glow: "#22d3ee",
+    glowOpacity: 0.34,
+    highlightOpacity: 0.18,
+    stars: true,
+  },
+  amethyst: {
+    tile: ["#dfd1ff", "#8b5cf6", "#1d4ed8"],
+    w: "#ffffff",
+    s: "#ecd9ff",
+    shadow: "#240b56",
+    envFill: "rgba(255,255,255,0.10)",
+    envStroke: "rgba(255,255,255,0.42)",
+    rim: "rgba(255,255,255,0.62)",
+    glow: "#67e8f9",
+    glowOpacity: 0.30,
+    highlightOpacity: 0.24,
+  },
+};
+
+// Clean, symmetric mark: a rounded mail tile with a centered envelope and bold «WBS» letters.
+// Everything is laid out around (32, 32) so the mark sits straight in every container.
+
+export function LogoMark({
+  size = 38,
+  variant = "coral",
+}: {
+  size?: number;
+  variant?: LogoVariant;
+}) {
   // SVG paint servers are referenced by id. Several LogoMark instances can be mounted at once
-  // (the desktop rail, the Welcome hero, About) and the mobile layout hides the rail logo via
-  // `display: none`; duplicate ids then make the big logo reference gradients/clips inside a
-  // hidden SVG and render without its amethyst tile. Unique per-instance ids keep every mark
-  // self-contained on both desktop and Android.
+  // and hidden leaves can make duplicate ids resolve to the wrong element. Unique per-instance
+  // ids keep every mark self-contained on desktop and Android.
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const logo = normalizeLogo(variant);
+  const palette = LOGO_PALETTES[logo];
   const bgId = `wbs-mail-logo-bg-${uid}`;
-  const shineId = `wbs-mail-logo-shine-${uid}`;
-  const glazeId = `wbs-mail-logo-glaze-${uid}`;
   const clipId = `wbs-mail-logo-clip-${uid}`;
   return (
-    <span className="logo-mark" style={{ width: size, height: size }} aria-hidden="true">
-      <svg viewBox="0 0 48 48" width={size} height={size}>
+    <span
+      className="logo-mark"
+      data-variant={logo}
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 64 64" width={size} height={size}>
         <defs>
           <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#c4a9ff" />
-            <stop offset="0.46" stopColor="#8b5cf6" />
-            <stop offset="1" stopColor="#22d3ee" />
+            <stop offset="0" stopColor={palette.tile[0]} />
+            <stop offset="0.5" stopColor={palette.tile[1]} />
+            <stop offset="1" stopColor={palette.tile[2]} />
           </linearGradient>
-          <radialGradient id={shineId} cx="0.2" cy="0.1" r="0.6">
-            <stop offset="0" stopColor="#ffffff" stopOpacity="0.34" />
-            <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
-          </radialGradient>
-          <radialGradient id={glazeId} cx="0.92" cy="0.97" r="0.95">
-            <stop offset="0" stopColor="#05070f" stopOpacity="0.8" />
-            <stop offset="0.55" stopColor="#0a0e1e" stopOpacity="0.26" />
-            <stop offset="1" stopColor="#05070f" stopOpacity="0" />
-          </radialGradient>
           <clipPath id={clipId}>
-            <rect x="1.3125" y="1.3125" width="45.375" height="45.375" rx="11.4375" />
+            <rect x="2" y="11" width="60" height="42" rx="11" />
           </clipPath>
         </defs>
         <g clipPath={`url(#${clipId})`}>
-          <rect x="1" y="1" width="46" height="46" fill={`url(#${bgId})`} />
-          <rect x="1" y="1" width="46" height="46" fill={`url(#${shineId})`} />
-          <rect x="1" y="1" width="46" height="46" fill={`url(#${glazeId})`} />
+          <rect x="2" y="11" width="60" height="42" fill={`url(#${bgId})`} />
+          <ellipse cx="18" cy="13" rx="28" ry="12" fill="#ffffff" opacity={palette.highlightOpacity} />
+          <ellipse cx="53" cy="51" rx="23" ry="11" fill={palette.glow} opacity={palette.glowOpacity} />
+          {logo === "space" && (
+            <>
+              <ellipse cx="47" cy="21" rx="15" ry="8" fill="#8b5cf6" opacity="0.34" />
+              <ellipse cx="17" cy="46" rx="13" ry="6" fill="#22d3ee" opacity="0.24" />
+              <circle cx="13.5" cy="19" r="0.85" fill="#ffffff" opacity="0.9" />
+              <circle cx="22" cy="15.5" r="0.5" fill="#ffffff" opacity="0.72" />
+              <circle cx="49" cy="16" r="0.75" fill="#ffffff" opacity="0.88" />
+              <circle cx="55" cy="25" r="0.55" fill="#ffffff" opacity="0.68" />
+              <circle cx="9.5" cy="31" r="0.5" fill="#ffffff" opacity="0.6" />
+              <circle cx="53" cy="45" r="0.65" fill="#ffffff" opacity="0.78" />
+              <circle cx="20" cy="49" r="0.5" fill="#ffffff" opacity="0.62" />
+              <circle cx="42" cy="50" r="0.45" fill="#ffffff" opacity="0.55" />
+            </>
+          )}
         </g>
         <rect
-          x="1.7"
-          y="1.7"
-          width="44.6"
-          height="44.6"
-          rx="11.1"
+          x="2.7"
+          y="11.7"
+          width="58.6"
+          height="40.6"
+          rx="10.5"
           fill="none"
-          stroke="rgba(255,255,255,.42)"
-          strokeWidth="0.45"
+          stroke={palette.rim}
+          strokeWidth="1.1"
         />
-        <g transform="scale(0.09375)" fill="none" stroke="#e8ecf8" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="190" cy="256" r="114" fill="#0a0e1e" fillOpacity="0.2" strokeWidth="28" />
-          <path d="M128 196 L169 322 L198 250 L231 322 L270 190" strokeWidth="36" />
-          <path
-            d="M324 208 C 342 182 360 234 378 208 C 396 182 414 234 432 208 C 448 184 462 226 474 206"
-            strokeWidth="28"
-          />
-          <path
-            d="M324 256 C 342 230 360 282 378 256 C 396 230 414 282 432 256 C 448 232 462 274 474 254"
-            strokeWidth="28"
-            opacity="0.86"
-          />
-          <path
-            d="M324 304 C 342 278 360 330 378 304 C 396 278 414 330 432 304 C 448 280 462 322 474 302"
-            strokeWidth="28"
-            opacity="0.7"
-          />
-        </g>
+        <path
+          d="M5.6 18.4 32 34.6 58.4 18.4"
+          fill="none"
+          stroke={palette.envStroke}
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity="0.46"
+        />
+        <path
+          d="M6.2 46.5 21.8 35.6"
+          fill="none"
+          stroke={palette.envStroke}
+          strokeWidth="1.2"
+          strokeLinecap="round"
+          opacity="0.2"
+        />
+        <path
+          d="M57.8 46.5 42.2 35.6"
+          fill="none"
+          stroke={palette.envStroke}
+          strokeWidth="1.2"
+          strokeLinecap="round"
+          opacity="0.2"
+        />
+        <text
+          x="32.4"
+          y="39.9"
+          textAnchor="middle"
+          fontFamily="ANS, 'Segoe UI', Arial, sans-serif"
+          fontSize="10.6"
+          fontWeight="700"
+          fill={palette.shadow}
+          fillOpacity={logo === "white" ? 0.18 : 0.42}
+        >
+          WB<tspan fill={palette.s}>S</tspan>
+        </text>
+        <text
+          x="32.4"
+          y="38.7"
+          textAnchor="middle"
+          fontFamily="ANS, 'Segoe UI', Arial, sans-serif"
+          fontSize="10.6"
+          fontWeight="700"
+          fill={palette.w}
+        >
+          WB<tspan fill={palette.s}>S</tspan>
+        </text>
       </svg>
     </span>
   );

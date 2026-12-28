@@ -5,7 +5,7 @@
 export type LegalDocId = "privacy" | "terms" | "license" | "third-party";
 
 /** Revision of the bundled legal documents; bump it when the texts change so users accept again. */
-export const LEGAL_VERSION = "2026-12-28.2";
+export const LEGAL_VERSION = "2026-12-28.3";
 
 export interface LegalSection {
   heading: string;
@@ -121,7 +121,7 @@ export const LEGAL_DOCS: Record<LegalDocId, LegalDoc> = {
       {
         heading: "2. Лицензия на использование",
         paragraphs: [
-          "Вам предоставляется бесплатное неисключительное право устанавливать и использовать приложение на принадлежащих вам или доступных вам устройствах, в личных и рабочих целях. Исходный код можно изучать, изменять и распространять на условиях лицензии MIT. Название WBS Mail, логотип-штемпель, иконки и шрифт ANS-Regular являются фирменными материалами WopBlockStudio и не могут использоваться как собственный бренд в переименованных сборках.",
+          "Вам предоставляется бесплатное неисключительное право устанавливать и использовать приложение на принадлежащих вам или доступных вам устройствах, в личных и рабочих целях. Исходный код можно изучать, изменять и распространять на условиях лицензии MIT. Название WBS Mail, логотипы WBS Mail, иконки и шрифт ANS-Regular являются фирменными материалами WopBlockStudio и не могут использоваться как собственный бренд в переименованных сборках.",
         ],
       },
       {
@@ -213,7 +213,7 @@ export const LEGAL_DOCS: Record<LegalDocId, LegalDoc> = {
         heading: "Шрифт и фирменные материалы",
         bullets: [
           "ANS-Regular — фирменный шрифт WBS (WopBlockStudio / WBS Kit), используется в интерфейсе и уведомлениях; права на распространение вне продуктов WopBlockStudio не предоставляются.",
-          "Логотип-штемпель WBS Mail, иконки и словесный знак — материалы WopBlockStudio; лицензия MIT на исходный код не даёт права выдавать переименованные сборки за официальный WBS Mail.",
+          "Логотип WBS Mail, иконки и словесный знак — материалы WopBlockStudio; лицензия MIT на исходный код не даёт права выдавать переименованные сборки за официальный WBS Mail.",
         ],
       },
     ],
@@ -221,3 +221,22 @@ export const LEGAL_DOCS: Record<LegalDocId, LegalDoc> = {
 };
 
 export const LEGAL_ORDER: LegalDocId[] = ["privacy", "terms", "license", "third-party"];
+
+/** Plain-text rendering used by the WBS Kit-style scrollable document pane. */
+export function legalDocPlainText(doc: LegalDoc): string {
+  const parts: string[] = [doc.title, `${doc.subtitle} · редакция от ${doc.updated}`, doc.intro];
+  for (const section of doc.sections) {
+    parts.push(section.heading);
+    if (section.paragraphs?.length) parts.push(section.paragraphs.join("\n\n"));
+    if (section.bullets?.length) parts.push(section.bullets.map((item) => `• ${item}`).join("\n"));
+  }
+  parts.push("© 2026 WopBlockStudio (WBS) · https://wopblockstudio.ru");
+  return parts.join("\n\n");
+}
+
+/** Documents accepted together on first launch, in reading order. */
+export const ACCEPTANCE_DOCS: LegalDoc[] = [LEGAL_DOCS.terms, LEGAL_DOCS.privacy, LEGAL_DOCS.license];
+
+export function legalAcceptanceText(): string {
+  return ACCEPTANCE_DOCS.map(legalDocPlainText).join("\n\n────────────────────────\n\n");
+}

@@ -20,6 +20,7 @@ import type {
   ProviderPreset,
   SendDraft,
   SendReceipt,
+  UiPrefs,
   UnifiedQuery,
   UpdateInfo,
 } from "./types";
@@ -104,8 +105,17 @@ export const api = {
   /** Checks GitHub Releases for a new signed Windows build. */
   checkForUpdate: () => invoke<UpdateInfo>("check_for_update"),
 
-  /** Downloads, verifies and installs the pending Windows update (the app exits to update). */
-  installUpdate: () => invoke<void>("install_update"),
+  /** Downloads and verifies the signed Windows installer, keeping it ready to install. */
+  downloadUpdate: () => invoke<void>("download_update"),
+
+  /** Installs the already downloaded and verified update; the app exits to the installer. */
+  installDownloadedUpdate: () => invoke<void>("install_downloaded_update"),
+
+  /** Loads durable UI preferences from app data (survives WebView profile resets). */
+  loadUiPrefs: () => invoke<UiPrefs>("load_ui_prefs"),
+
+  /** Saves durable UI preferences atomically to app data. */
+  saveUiPrefs: (prefs: UiPrefs) => invoke<void>("save_ui_prefs", { prefs }),
 };
 
 /** Tauri prefixes command errors as plain strings; normalize anything to a readable message. */

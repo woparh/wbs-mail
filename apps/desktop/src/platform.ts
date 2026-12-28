@@ -64,6 +64,21 @@ function androidBridge(): AndroidBridge | undefined {
 /** GitHub repository and releases links used by the app (open-source code and updates). */
 export const GITHUB_REPO_URL = "https://github.com/woparh/wbs-mail";
 export const GITHUB_RELEASES_URL = "https://github.com/woparh/wbs-mail/releases/latest";
+export const GITHUB_RELEASES_ALL_URL = "https://github.com/woparh/wbs-mail/releases";
+
+/** Public star count for the star banner; failures stay silent and show «…». */
+export async function fetchGithubStars(): Promise<number | null> {
+  try {
+    const response = await fetch("https://api.github.com/repos/woparh/wbs-mail", {
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { stargazers_count?: unknown };
+    return typeof body.stargazers_count === "number" ? body.stargazers_count : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Opens a project GitHub page in the system browser (native bridge on Android, Rust allow-list on desktop). */
 export async function openExternalUrl(url: string): Promise<void> {
