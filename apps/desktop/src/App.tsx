@@ -33,6 +33,7 @@ import type {
   SendDraft,
   SyncErrorEvent,
   SyncReport,
+  TranslateProviderId,
   UiPrefs,
   UnifiedQuery,
   UpdateInfo,
@@ -60,6 +61,7 @@ import { Acceptance, LEGAL_ACCEPTED_KEY } from "./components/Acceptance";
 import { Icon, LogoMark } from "./icons";
 import { plural, providerLabel } from "./format";
 import { LEGAL_VERSION } from "./legal";
+import { normalizeTranslateProvider } from "./translate";
 
 const PAGE_SIZE = 40;
 const TOAST_MS = 4200;
@@ -78,6 +80,10 @@ const WBSGLASS_KEY = "wbs-mail-wbsglass";
 const LEGACY_WBSGLASS_KEY = "wbs-mail-hyperglass";
 const MINIMIZE_TO_TRAY_KEY = "wbs-mail-minimize-to-tray";
 const NOTIFICATIONS_KEY = "wbs-mail-notifications";
+const TRANSLATE_PROVIDER_KEY = "wbs-mail-translate-provider";
+const TRANSLATE_AUTO_KEY = "wbs-mail-translate-auto";
+const TRANSLATE_FOLDER_KEY = "wbs-mail-translate-folder";
+const TRANSLATE_WARNED_KEY = "wbs-mail-translate-warned";
 
 function newAttachmentId(): string {
   try {
@@ -233,6 +239,19 @@ export default function App() {
   );
   const notificationsOnRef = useRef(notificationsOn);
   notificationsOnRef.current = notificationsOn;
+  // Translation settings: free Google by default, auto-translation off, warning not dismissed.
+  const [translateProvider, setTranslateProvider] = useState<TranslateProviderId>(() =>
+    normalizeTranslateProvider(readStored(TRANSLATE_PROVIDER_KEY, "google_free")),
+  );
+  const [translateAuto, setTranslateAuto] = useState<boolean>(
+    () => readStored(TRANSLATE_AUTO_KEY, "0") === "1",
+  );
+  const [translateFolderId, setTranslateFolderId] = useState<string>(() =>
+    readStored(TRANSLATE_FOLDER_KEY, ""),
+  );
+  const [translateWarned, setTranslateWarned] = useState<boolean>(
+    () => readStored(TRANSLATE_WARNED_KEY, "0") === "1",
+  );
   const [prefsReady, setPrefsReady] = useState(false);
   const prefsRef = useRef<UiPrefs>({});
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -259,6 +278,18 @@ export default function App() {
     }
     if (typeof prefs.notifications === "boolean") {
       writeStored(NOTIFICATIONS_KEY, prefs.notifications ? "1" : "0");
+    }
+    if (typeof prefs.translate_provider === "string") {
+      writeStored(TRANSLATE_PROVIDER_KEY, normalizeTranslateProvider(prefs.translate_provider));
+    }
+    if (typeof prefs.translate_auto === "boolean") {
+      writeStored(TRANSLATE_AUTO_KEY, prefs.translate_auto ? "1" : "0");
+    }
+    if (typeof prefs.translate_folder_id === "string") {
+      writeStored(TRANSLATE_FOLDER_KEY, prefs.translate_folder_id);
+    }
+    if (typeof prefs.translate_warned === "boolean") {
+      writeStored(TRANSLATE_WARNED_KEY, prefs.translate_warned ? "1" : "0");
     }
     if (prefs.wbsglass && typeof prefs.wbsglass === "object") {
       writeStored(WBSGLASS_KEY, JSON.stringify(prefs.wbsglass));
@@ -326,6 +357,23 @@ export default function App() {
         typeof remote?.notifications === "boolean"
           ? remote.notifications
           : readStored(NOTIFICATIONS_KEY, "1") !== "0";
+      const nextTranslateProvider = normalizeTranslateProvider(
+        typeof remote?.translate_provider === "string"
+          ? remote.translate_provider
+          : readStored(TRANSLATE_PROVIDER_KEY, "google_free"),
+      );
+      const nextTranslateAuto =
+        typeof remote?.translate_auto === "boolean"
+          ? remote.translate_auto
+          : readStored(TRANSLATE_AUTO_KEY, "0") === "1";
+      const nextTranslateFolder =
+        typeof remote?.translate_folder_id === "string"
+          ? remote.translate_folder_id
+          : readStored(TRANSLATE_FOLDER_KEY, "");
+      const nextTranslateWarned =
+        typeof remote?.translate_warned === "boolean"
+          ? remote.translate_warned
+          : readStored(TRANSLATE_WARNED_KEY, "0") === "1";
       prefsRef.current = {
         theme: nextTheme,
         accent: nextAccent,
@@ -337,6 +385,10 @@ export default function App() {
         wbsglass: nextWbsGlass,
         minimize_to_tray: nextMinimizeToTray,
         notifications: nextNotifications,
+        translate_provider: nextTranslateProvider,
+        translate_auto: nextTranslateAuto,
+        translate_folder_id: nextTranslateFolder,
+        translate_warned: nextTranslateWarned,
       };
       mirrorPrefs(prefsRef.current);
       setTheme(nextTheme);
@@ -349,6 +401,10 @@ export default function App() {
       setMinimizeToTray(nextMinimizeToTray);
       setNotificationsOn(nextNotifications);
       notificationsOnRef.current = nextNotifications;
+      setTranslateProvider(nextTranslateProvider);
+      setTranslateAuto(nextTranslateAuto);
+      setTranslateFolderId(nextTranslateFolder);
+      setTranslateWarned(nextTranslateWarned);
       setPrefsReady(true);
     })().catch(() => {
       if (!disposed) setPrefsReady(true);
@@ -428,6 +484,38 @@ export default function App() {
       if (next && isAndroid && androidNotificationPermission() === "prompt") {
         requestAndroidNotificationPermission();
       }
+    },
+    [persistPrefs],
+  );
+
+  const changeTranslateProvider = useCallback(
+    (next: TranslateProviderId) => {
+      setTranslateProvider(next);
+      persistPrefs({ translate_provider: next });
+    },
+    [persistPrefs],
+  );
+
+  const changeTranslateAuto = useCallback(
+    (next: boolean) => {
+      setTranslateAuto(next);
+      persistPrefs({ translate_auto: next });
+    },
+    [persistPrefs],
+  );
+
+  const changeTranslateFolder = useCallback(
+    (next: string) => {
+      setTranslateFolderId(next);
+      persistPrefs({ translate_folder_id: next.trim() });
+    },
+    [persistPrefs],
+  );
+
+  const changeTranslateWarned = useCallback(
+    (next: boolean) => {
+      setTranslateWarned(next);
+      persistPrefs({ translate_warned: next });
     },
     [persistPrefs],
   );
@@ -1763,7 +1851,7 @@ export default function App() {
 
   return (
     <div className="app-bg hub-root">
-      {snow && (
+      {snow && !isAndroid && (
         <div className="snow-layer" aria-hidden="true">
           <i />
           <i />
@@ -1883,6 +1971,10 @@ export default function App() {
                         onArchive={() => detail && void archiveMessage(detail.summary)}
                         onTrash={() => detail && void trashMessage(detail.summary)}
                         onExternalLink={onExternalLink}
+                        translateProvider={translateProvider}
+                        translateAuto={translateAuto}
+                        translateWarned={translateWarned}
+                        onTranslateWarned={changeTranslateWarned}
                       />
                     )}
                   </>
@@ -1929,6 +2021,14 @@ export default function App() {
               supportNote={boot.real_accounts_note}
               onConnect={openConnectFromSettings}
               onRemoveAccount={handleRemoveAccount}
+              translateProvider={translateProvider}
+              onTranslateProviderChange={changeTranslateProvider}
+              translateAuto={translateAuto}
+              onTranslateAutoChange={changeTranslateAuto}
+              translateFolderId={translateFolderId}
+              onTranslateFolderChange={changeTranslateFolder}
+              translateWarned={translateWarned}
+              onTranslateWarnedChange={changeTranslateWarned}
             />
           )}
 

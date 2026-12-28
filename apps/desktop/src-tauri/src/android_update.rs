@@ -9,10 +9,13 @@
 use jni::objects::{GlobalRef, JObject, JString, JValue};
 use jni::JavaVM;
 use serde::Deserialize;
+use std::io::{BufWriter, Write};
+use std::path::Path;
 use std::sync::OnceLock;
 
 const BRIDGE_CLASS: &str = "ru.wopblockstudio.mail.ApkUpdateBridge";
 const INSTALL_SIGNATURE: &str = "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;";
+const CURRENT_APK_SIGNATURE: &str = "(Landroid/content/Context;)Ljava/lang/String;";
 
 /// Published next to the Windows `latest.json` in every GitHub Release.
 const DEFAULT_MANIFEST_URL: &str =
@@ -41,6 +44,101 @@ pub struct AndroidUpdateManifest {
     pub size: Option<u64>,
     #[serde(default)]
     pub sha256: Option<String>,
+    /// Optional bsdiff patch from the immediately previous version. When present and the
+    /// installed version matches `from`, the app downloads the small patch and rebuilds the
+    /// full APK locally (the result is still verified against `sha256` above). Any failure
+    /// falls back to the regular full-APK download.
+    #[serde(default)]
+    pub patch: Option<AndroidPatch>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AndroidPatch {
+    pub from: String,
+    pub url: String,
+    #[serde(default)]
+    pub size: Option<u64>,
+}
+
+/// Applies a bsdiff 4.x patch (`qbsdiff`) to `base_path` and writes the reconstructed APK to
+/// `out_path`. Returns the target size reported by the patch header.
+pub fn apply_bsdiff_patch(
+    base_path: &Path,
+    patch_path: &Path,
+    out_path: &Path,
+) -> Result<u64, String> {
+    let base = std::fs::read(base_path).map_err(|error| format!("Не удалось прочитать APK: {error}"))?;
+    let patch = std::fs::read(patch_path).map_err(|error| format!("Не удалось прочитать патч: {error}"))?;
+    let patcher = qbsdiff::Bspatch::new(&patch).map_err(|error| format!("Некорректный патч: {error}"))?;
+    let hint = patcher.hint_target_size();
+    let file = std::fs::File::create(out_path).map_err(|error| format!("Не удалось создать APK: {error}"))?;
+    let mut writer = BufWriter::new(file);
+    patcher
+        .apply(&base, &mut writer)
+        .map_err(|error| format!("Не удалось применить патч: {error}"))?;
+    writer.flush().map_err(|error| format!("Не удалось записать APK: {error}"))?;
+    Ok(hint)
+}
+
+/// Removes downloaded update APKs, `.part` files and patches from the cache directory.
+/// Keeps the file named `keep` (if given). Never fails: a leftover file is not an error.
+pub fn cleanup_update_cache(dir: &Path, keep: Option<&str>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if !name.starts_with("wbs-mail-") {
+            continue;
+        }
+        let is_update_file = name.ends_with(".apk")
+            || name.ends_with(".apk.part")
+            || name.ends_with(".patch")
+            || name.ends_with(".patch.part");
+        if is_update_file && keep != Some(name.as_str()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Path of the installed APK (`ApkUpdateBridge.currentApkPath`), used as the base for a patch.
+pub fn current_apk_path() -> Result<String, String> {
+    let ctx = ndk_context::android_context();
+    let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }
+        .map_err(|error| format!("JVM недоступна: {error}"))?;
+    let mut env = vm
+        .attach_current_thread()
+        .map_err(|error| format!("поток не подключён к JVM: {error}"))?;
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    let result = (|| -> jni::errors::Result<String> {
+        let class = bridge_class(&mut env, &context)?;
+        let value = env.call_static_method(
+            &class,
+            "currentApkPath",
+            CURRENT_APK_SIGNATURE,
+            &[JValue::Object(&context)],
+        )?;
+        let object = value.l()?;
+        if object.as_raw().is_null() {
+            return Ok(String::new());
+        }
+        let text: JString<'_> = object.into();
+        let out: String = env.get_string(&text)?.into();
+        Ok(out)
+    })();
+    match result {
+        Ok(path) if !path.is_empty() && Path::new(&path).is_file() => Ok(path),
+        Ok(_) => Err("Путь к установленному APK недоступен".into()),
+        Err(error) => {
+            if matches!(error, jni::errors::Error::JavaException) {
+                let _ = env.exception_describe();
+            }
+            let _ = env.exception_clear();
+            Err(format!("Не удалось получить путь к APK: {error}"))
+        }
+    }
 }
 
 /// Compares dotted versions (`0.1.7` > `0.1.6`); pre-release suffixes are ignored.
@@ -127,7 +225,7 @@ pub fn install_apk(path: &str) -> Result<String, String> {
             // Write the Java stack trace to logcat before clearing it: a bare "Java exception
             // was thrown" is impossible to diagnose on a real phone.
             if matches!(error, jni::errors::Error::JavaException) {
-                env.exception_describe();
+                let _ = env.exception_describe();
             }
             let _ = env.exception_clear();
             Err(format!(
@@ -162,4 +260,74 @@ fn bridge_class(
         .l()?;
     let global = env.new_global_ref(local_class)?;
     Ok(CLASS.get_or_init(|| global).clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("wbs-mail-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn bsdiff_patch_rebuilds_the_target_file() {
+        let dir = temp_dir("bsdiff");
+        let mut base = Vec::with_capacity(300_000);
+        let mut target = Vec::with_capacity(300_000);
+        for index in 0u32..75_000 {
+            let word = index.wrapping_mul(2_654_435_761);
+            base.extend_from_slice(&word.to_le_bytes());
+            // Most of the file stays identical, with a few changed regions and shifted blocks.
+            target.extend_from_slice(&word.wrapping_add((index / 9_000) as u32).to_le_bytes());
+        }
+        let mut patch = Vec::new();
+        qbsdiff::Bsdiff::new(&base, &target).compare(&mut patch).unwrap();
+        assert!(patch.len() < base.len() / 4, "patch should be small: {}", patch.len());
+        let base_path = dir.join("base.bin");
+        let patch_path = dir.join("change.patch");
+        let out_path = dir.join("out.bin");
+        std::fs::write(&base_path, &base).unwrap();
+        std::fs::write(&patch_path, &patch).unwrap();
+        let hint = apply_bsdiff_patch(&base_path, &patch_path, &out_path).unwrap();
+        assert_eq!(hint, target.len() as u64);
+        assert_eq!(std::fs::read(&out_path).unwrap(), target);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_bsdiff_patch_rejects_a_broken_patch() {
+        let dir = temp_dir("bsdiff-broken");
+        let base_path = dir.join("base.bin");
+        let patch_path = dir.join("broken.patch");
+        let out_path = dir.join("out.bin");
+        std::fs::write(&base_path, b"installed apk bytes").unwrap();
+        std::fs::write(&patch_path, b"not a bsdiff patch").unwrap();
+        assert!(apply_bsdiff_patch(&base_path, &patch_path, &out_path).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cleanup_update_cache_removes_only_update_files() {
+        let dir = temp_dir("cleanup");
+        for name in [
+            "wbs-mail-0.1.8.apk",
+            "wbs-mail-0.1.9.apk.part",
+            "wbs-mail-0.2.1.patch",
+            "wbs-mail-0.2.1.patch.part",
+        ] {
+            std::fs::write(dir.join(name), b"old").unwrap();
+        }
+        std::fs::write(dir.join("notes.txt"), b"keep me").unwrap();
+        cleanup_update_cache(&dir, None);
+        assert!(!dir.join("wbs-mail-0.1.8.apk").exists());
+        assert!(!dir.join("wbs-mail-0.1.9.apk.part").exists());
+        assert!(!dir.join("wbs-mail-0.2.1.patch").exists());
+        assert!(!dir.join("wbs-mail-0.2.1.patch.part").exists());
+        assert!(dir.join("notes.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

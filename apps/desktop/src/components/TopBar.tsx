@@ -1,6 +1,7 @@
 import type { AccountOverview } from "../types";
 import { Icon } from "../icons";
-import { formatRelative, providerLabel } from "../format";
+import { formatRelative } from "../format";
+import { AccountMenu } from "./AccountMenu";
 
 interface TopBarProps {
   accounts: AccountOverview[];
@@ -18,9 +19,12 @@ interface TopBarProps {
 }
 
 /**
- * Compact single-row strip that replaced the wide left sidebar on desktop: mailbox filter pills
- * and «Добавить ящик» (or the connect call to action on a fresh install) on the left, sync and
+ * Compact single-row strip that replaced the wide left sidebar on desktop: mailbox filter and
+ * «Добавить ящик» (or the connect call to action on a fresh install) on the left, sync and
  * mailbox status on the right. Hidden on phones.
+ *
+ * The filter is a dropdown with every mailbox spelled out (service, full address, unread count):
+ * a row of pills used to squeeze or cut addresses in half once several mailboxes were connected.
  */
 export function TopBar({
   accounts,
@@ -49,41 +53,13 @@ export function TopBar({
       <div className="topbar-left">
         {showAccounts ? (
           <>
-            <div className="topbar-accounts" role="group" aria-label="Фильтр по ящику">
-              <button
-                type="button"
-                className={`topbar-pill ${accountFilter === null ? "active" : ""}`}
-                onClick={() => onAccountFilter(null)}
-                aria-pressed={accountFilter === null}
-                title="Все подключённые ящики"
-              >
-                <Icon name="users" size={13} />
-                <span>Все ящики</span>
-                {totalUnread > 0 && <span className="topbar-badge">{totalUnread}</span>}
-              </button>
-              {accounts.map((item) => {
-                const account = item.account;
-                const active = accountFilter === account.id;
-                return (
-                  <button
-                    key={account.id}
-                    type="button"
-                    className={`topbar-pill ${active ? "active" : ""}`}
-                    onClick={() => onAccountFilter(account.id)}
-                    aria-pressed={active}
-                    title={`${account.display_name} · ${providerLabel(account.provider)} · ${account.email}`}
-                  >
-                    <span
-                      className="topbar-dot"
-                      style={{ background: account.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="topbar-pill-name">{providerLabel(account.provider)}</span>
-                    {item.unread > 0 && <span className="topbar-badge">{item.unread}</span>}
-                  </button>
-                );
-              })}
-            </div>
+            <AccountMenu
+              variant="topbar"
+              accounts={accounts}
+              totalUnread={totalUnread}
+              accountFilter={accountFilter}
+              onAccountFilter={onAccountFilter}
+            />
             {realSupported && (
               <button
                 type="button"

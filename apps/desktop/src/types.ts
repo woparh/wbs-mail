@@ -377,6 +377,31 @@ export interface UiPrefs {
   minimize_to_tray?: boolean | null;
   /** Show system notifications about new mail; enabled by default. */
   notifications?: boolean | null;
+  /** Translation service: google_free (default), google_cloud, yandex_cloud, deepl. */
+  translate_provider?: TranslateProviderId | null;
+  /** Translate letters automatically when opened; absent keeps it off. */
+  translate_auto?: boolean | null;
+  /** Yandex Cloud folder id (not a secret) used by the yandex_cloud provider. */
+  translate_folder_id?: string | null;
+  /** The user chose not to see the third-party translation warning again. */
+  translate_warned?: boolean | null;
+}
+
+export type TranslateProviderId = "google_free" | "google_cloud" | "yandex_cloud" | "deepl";
+
+/** Result of `translate_text` (text and subject translated together). */
+export interface TranslateResult {
+  translated: string;
+  detected: string | null;
+  provider: string;
+  already_target: boolean;
+}
+
+/** Saved translation settings; the API key itself never leaves the platform secret store. */
+export interface TranslateSettings {
+  provider: TranslateProviderId;
+  folder_id: string | null;
+  has_key: boolean;
 }
 
 /** Roles shown in the navigation rail. */

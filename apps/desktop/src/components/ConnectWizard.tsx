@@ -596,7 +596,9 @@ export function ConnectWizard({
               <div>
                 <h3 className="connect-section-title">Почтовый сервис</h3>
                 <div className="provider-grid" role="group" aria-label="Почтовый сервис">
-                  {presets.map((item) => {
+                  {presets
+                    .filter((item) => !(isAndroid && item.kind === "outlook"))
+                    .map((item) => {
                     const active = provider === item.kind;
                     return (
                       <button

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { UpdateInfo, UpdatePhase, UpdateProgress } from "../types";
 import { WHATS_NEW } from "../whatsNew";
+import { isAndroid } from "../platform";
 import { Icon } from "../icons";
 
 const CONFETTI_COLORS = ["#a78bfa", "#22d3ee", "#f472b6", "#34d399", "#fbbf24", "#60a5fa"];
@@ -332,7 +333,7 @@ export function UpdateDialog({
                   <b>{isAndroid ? "Открыть системный установщик?" : "Установить обновление сейчас?"}</b>
                   <small>
                     {isAndroid
-                      ? `Android покажет экран установки WBS Mail ${info.version}. Подтвердите установку — приложение заменится, данные останутся на месте.`
+                      ? `Android покажет экран установки WBS Mail ${info.version}. Подтвердите установку — приложение заменится, данные останутся на месте. Если Google Play Protect предупредит о приложении не из Google Play, выберите «Установить всё равно»: APK подписан тем же ключом, что и прошлая версия.`
                       : `WBS Mail закроется, заменит файлы на версию ${info.version} и запустится заново. Настройки, ящики и данные останутся на месте.`}
                   </small>
                   <div className="upd-actions">
@@ -497,7 +498,11 @@ export function AfterUpdateDialog({ version, onClose, onOpenWhatsNew }: AfterUpd
             <Icon name="check" size={26} />
           </span>
           <h2>Обновление установлено — {version}</h2>
-          <small>WBS Mail сам скачал и поставил новую версию.</small>
+          <small>
+            {isAndroid
+              ? "WBS Mail скачал обновление, а установщик Android поставил новую версию."
+              : "WBS Mail сам скачал и поставил новую версию."}
+          </small>
         </div>
         {items.length > 0 && (
           <ul className="upd-dlg-list after-list">

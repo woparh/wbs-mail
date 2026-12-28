@@ -18,6 +18,13 @@ import java.io.File
  */
 object ApkUpdateBridge {
   private const val PREFS = "wbs_mail_prefs"
+
+  /**
+   * Absolute path of the installed APK (`/data/app/.../base.apk`). Delta updates read it to
+   * rebuild the next APK from a small patch instead of downloading the whole file again.
+   */
+  @JvmStatic
+  fun currentApkPath(context: Context): String = context.applicationInfo.sourceDir
   private const val KEY_PENDING_APK = "pending_update_apk"
   private const val KEY_PENDING_AT = "pending_update_at"
   private const val PENDING_TTL_MS = 15 * 60 * 1000L

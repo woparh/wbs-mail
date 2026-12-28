@@ -22,6 +22,8 @@ import type {
   ProviderPreset,
   SendDraft,
   SendReceipt,
+  TranslateResult,
+  TranslateSettings,
   UiPrefs,
   UnifiedQuery,
   UpdateInfo,
@@ -134,6 +136,19 @@ export const api = {
 
   /** Saves durable UI preferences atomically to app data. */
   saveUiPrefs: (prefs: UiPrefs) => invoke<void>("save_ui_prefs", { prefs }),
+
+  /** Translates letter text and subject with the selected provider (free Google by default). */
+  translateText: (text: string, target = "ru") =>
+    invoke<TranslateResult>("translate_text", { text, target }),
+
+  /** Saved translation provider/folder and whether a key is stored (never the key). */
+  getTranslateSettings: () => invoke<TranslateSettings>("get_translate_settings"),
+
+  /** Stores the translation API key in the platform secret store; returns whether a key is stored. */
+  setTranslateKey: (key: string) => invoke<boolean>("set_translate_key", { key }),
+
+  /** Removes the translation API key from the platform secret store. */
+  clearTranslateKey: () => invoke<void>("clear_translate_key"),
 };
 
 /** Tauri prefixes command errors as plain strings; normalize anything to a readable message. */

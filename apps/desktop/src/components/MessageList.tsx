@@ -2,7 +2,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
@@ -21,7 +20,8 @@ import {
   providerLabel,
   roleLabel,
 } from "../format";
-import { ProviderLogo } from "./ProviderLogo";
+import { SenderAvatar } from "./SenderAvatar";
+import { AccountMenu } from "./AccountMenu";
 
 export type ListFilter = "all" | "unread" | "flagged";
 
@@ -291,30 +291,12 @@ export function MessageList({
         </div>
 
         {showAccounts && accounts.length > 0 && (
-          <div className="narrow-accounts" role="group" aria-label="Ящик">
-            <button
-              type="button"
-              className={`acct-pill ${accountFilter === null ? "active" : ""}`}
-              onClick={() => onAccountFilter(null)}
-            >
-              Все ящики
-            </button>
-            {accounts.map((item) => (
-              <button
-                key={item.account.id}
-                type="button"
-                className={`acct-pill ${accountFilter === item.account.id ? "active" : ""}`}
-                onClick={() => onAccountFilter(item.account.id)}
-              >
-                <span
-                  className="acct-dot"
-                  style={{ background: item.account.color }}
-                  aria-hidden="true"
-                />
-                {providerLabel(item.account.provider)}
-              </button>
-            ))}
-          </div>
+          <AccountMenu
+            variant="narrow"
+            accounts={accounts}
+            accountFilter={accountFilter}
+            onAccountFilter={onAccountFilter}
+          />
         )}
 
         <label className="search-field">
@@ -470,10 +452,9 @@ export function MessageList({
           const isPicked = picked.has(message.id);
           const outgoing = message.mailbox_role === "sent" || message.mailbox_role === "drafts";
           const counterpart = outgoing && message.to.length > 0 ? message.to[0] : null;
-          const senderName = counterpart
-            ? `Кому: ${displaySenderName(counterpart)}`
-            : displaySenderName(message.from);
-          const providerStyle = { "--pcolor": message.account_color } as CSSProperties;
+          const avatarAddress = counterpart ?? message.from;
+          const avatarName = displaySenderName(avatarAddress);
+          const senderName = counterpart ? `Кому: ${avatarName}` : avatarName;
           const activate = () => {
             if (selecting) togglePick(message.id);
             else onSelect(message);
@@ -502,15 +483,19 @@ export function MessageList({
                   {isPicked && <Icon name="check" size={13} strokeWidth={2.6} />}
                 </span>
               )}
-              <span className="msg-avatar" style={providerStyle} aria-hidden="true">
-                <ProviderLogo provider={message.provider} size={22} />
+              <span className="msg-avatar" aria-hidden="true">
+                <SenderAvatar email={avatarAddress.email} name={avatarName} size={22} />
               </span>
               <div className="msg-main">
                 <div className="msg-top">
                   <span className="msg-sender">{senderName}</span>
                   {showAccounts && (
-                    <span className="msg-provider" style={{ color: message.account_color }}>
-                      {providerLabel(message.provider)}
+                    <span
+                      className="msg-provider"
+                      style={{ color: message.account_color }}
+                      title={`${providerLabel(message.provider)} · ${message.account_email}`}
+                    >
+                      {message.account_email || providerLabel(message.provider)}
                     </span>
                   )}
                   <time className="msg-date" dateTime={message.date}>

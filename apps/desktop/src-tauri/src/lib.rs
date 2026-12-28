@@ -25,7 +25,7 @@ use wbs_mail_domain::{
 };
 #[cfg(windows)]
 use wbs_mail_protocol::KeyringSecretStore;
-#[cfg(test)]
+#[cfg(any(test, not(any(windows, target_os = "android"))))]
 use wbs_mail_protocol::MemorySecretStore;
 use wbs_mail_protocol::{
     OAuthConfig, OAuthSession, Secret, SharedSecretStore, DEFAULT_LOOPBACK_PORT,
@@ -67,6 +67,14 @@ struct UiPrefs {
     minimize_to_tray: Option<bool>,
     /// Show system notifications about new mail; absent keeps them on.
     notifications: Option<bool>,
+    /// Translation service: `google_free` (default), `google_cloud`, `yandex_cloud`, `deepl`.
+    translate_provider: Option<String>,
+    /// Translate letters automatically when opened; absent keeps it off.
+    translate_auto: Option<bool>,
+    /// Yandex Cloud folder id (not a secret) used by the `yandex_cloud` provider.
+    translate_folder_id: Option<String>,
+    /// The user chose not to see the third-party translation warning again.
+    translate_warned: Option<bool>,
 }
 
 impl UiPrefs {
@@ -110,6 +118,7 @@ const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 mod android_secrets;
 #[cfg(target_os = "android")]
 mod android_update;
+mod translate;
 
 /// Attachment limits shared by the native file reader (drag-and-drop) and the send command.
 pub const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
@@ -142,6 +151,8 @@ pub struct AppState {
     /// Persistent account engine. Present on Windows only: secrets live in Credential Manager.
     real_engine: Option<Arc<Engine>>,
     real_support_note: Option<String>,
+    /// Translation API key (optional) in the platform secret store, same service as passwords.
+    translate_secrets: SharedSecretStore,
     oauth: Mutex<Option<OAuthFlow>>,
     oauth_counter: AtomicUsize,
     /// Hide the main window to the tray when its close button is pressed.
@@ -1188,7 +1199,12 @@ async fn check_for_update(app: AppHandle) -> Result<UpdateInfo, String> {
 /// Checks the GitHub-hosted Android manifest (`android.json` in the latest release).
 #[cfg(target_os = "android")]
 #[tauri::command]
-async fn check_for_update() -> Result<UpdateInfo, String> {
+async fn check_for_update(app: AppHandle) -> Result<UpdateInfo, String> {
+    // After the app restarts on a new version the previous update file is no longer needed;
+    // drop it (and any stale `.part`/patch) so the cache does not grow by ~60 MB per update.
+    if let Ok(cache) = app.path().app_cache_dir() {
+        android_update::cleanup_update_cache(&cache.join("updates"), None);
+    }
     let manifest = fetch_android_manifest().await?;
     let available = android_update::is_newer(&manifest.version, APP_VERSION);
     Ok(UpdateInfo {
@@ -1222,6 +1238,118 @@ fn load_ui_prefs(app: AppHandle) -> Result<UiPrefs, String> {
 fn save_ui_prefs(app: AppHandle, prefs: UiPrefs) -> Result<(), String> {
     let dir = app.path().app_data_dir().map_err(err_string)?;
     write_ui_prefs(&dir.join(UI_PREFS_FILE), &prefs)
+}
+
+fn translate_store_name() -> &'static str {
+    #[cfg(target_os = "android")]
+    {
+        "Android Keystore"
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        "Windows (Credential Manager)"
+    }
+}
+
+fn translate_keyring_error(error: impl std::fmt::Display) -> String {
+    format!(
+        "Не удалось обратиться к системному хранилищу {}: {}",
+        translate_store_name(),
+        error
+    )
+}
+
+/// Returns the saved translation provider/folder and whether a key is stored; never the key.
+#[tauri::command]
+fn get_translate_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<translate::TranslateSettings, String> {
+    let dir = app.path().app_data_dir().map_err(err_string)?;
+    let prefs = read_ui_prefs(&dir.join(UI_PREFS_FILE));
+    let provider = translate::TranslateProvider::from_pref(prefs.translate_provider.as_deref());
+    let has_key = state
+        .translate_secrets
+        .get(translate::TRANSLATE_KEY)
+        .map_err(translate_keyring_error)?
+        .is_some();
+    Ok(translate::TranslateSettings {
+        provider: provider.id().to_string(),
+        folder_id: prefs
+            .translate_folder_id
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()),
+        has_key,
+    })
+}
+
+/// Stores (or clears, for an empty string) the translation API key in the platform secret store.
+#[tauri::command]
+fn set_translate_key(state: State<'_, AppState>, key: String) -> Result<bool, String> {
+    let key = key.trim();
+    if key.is_empty() {
+        state
+            .translate_secrets
+            .delete(translate::TRANSLATE_KEY)
+            .map_err(translate_keyring_error)?;
+        return Ok(false);
+    }
+    if key.chars().count() > 512 || key.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+        return Err(
+            "Ключ выглядит некорректно: проверьте, что скопировали его целиком и без пробелов."
+                .into(),
+        );
+    }
+    state
+        .translate_secrets
+        .set(translate::TRANSLATE_KEY, &Secret::new(key.to_string()))
+        .map_err(translate_keyring_error)?;
+    Ok(true)
+}
+
+/// Removes the translation API key from the platform secret store.
+#[tauri::command]
+fn clear_translate_key(state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .translate_secrets
+        .delete(translate::TRANSLATE_KEY)
+        .map_err(translate_keyring_error)
+}
+
+/// Translates the opened letter text (and subject) with the selected provider; the caller must
+/// have shown the user the third-party data warning first.
+#[tauri::command]
+async fn translate_text(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    text: String,
+    target: Option<String>,
+) -> Result<translate::TranslateResult, String> {
+    let dir = app.path().app_data_dir().map_err(err_string)?;
+    let prefs = read_ui_prefs(&dir.join(UI_PREFS_FILE));
+    let provider = translate::TranslateProvider::from_pref(prefs.translate_provider.as_deref());
+    let key = if provider == translate::TranslateProvider::GoogleFree {
+        None
+    } else {
+        state
+            .translate_secrets
+            .get(translate::TRANSLATE_KEY)
+            .map_err(translate_keyring_error)?
+            .map(|secret| secret.expose().to_string())
+    };
+    let folder = prefs
+        .translate_folder_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    translate::translate_with(
+        provider,
+        key.as_deref(),
+        folder,
+        &text,
+        target.as_deref().unwrap_or("ru"),
+    )
+    .await
 }
 
 /// Downloads the signed installer and verifies its signature without installing yet.
@@ -1317,52 +1445,18 @@ async fn fetch_android_manifest() -> Result<android_update::AndroidUpdateManifes
     Ok(manifest)
 }
 
-/// Downloads the Android APK to the app cache, verifies its SHA-256 and keeps it ready to install.
-/// Emits `mail:update-progress` with `downloading` chunks and a final `verifying` phase.
+/// Streams `url` into `dest`, emitting `mail:update-progress` at most every 200 ms.
 #[cfg(target_os = "android")]
-#[tauri::command]
-async fn download_update(app: AppHandle) -> Result<(), String> {
-    use sha2::Digest;
-    use std::io::{Read, Write};
-    let manifest = fetch_android_manifest().await?;
-    if !android_update::is_newer(&manifest.version, APP_VERSION) {
-        return Err("Обновлений нет — установлена последняя версия WBS Mail.".into());
-    }
-    android_update::validate_apk_url(&manifest.url)?;
-    let sha256 = manifest
-        .sha256
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "В манифесте обновления нет контрольной суммы APK.".to_string())?;
-    if !android_update::valid_sha256(sha256) {
-        return Err("Некорректная контрольная сумма APK в манифесте обновления.".into());
-    }
-    let safe_version: String = manifest
-        .version
-        .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '.' || *ch == '-')
-        .collect();
-    if safe_version.is_empty() {
-        return Err("Некорректная версия в манифесте обновления.".into());
-    }
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(err_string)?
-        .join("updates");
-    std::fs::create_dir_all(&dir).map_err(err_string)?;
-    let path = dir.join(format!("wbs-mail-{safe_version}.apk"));
-    let temp = dir.join(format!("wbs-mail-{safe_version}.apk.part"));
-    let _ = std::fs::remove_file(&temp);
-    let client = reqwest::Client::builder()
-        .user_agent(format!("WBS-Mail/{APP_VERSION}"))
-        .connect_timeout(StdDuration::from_secs(20))
-        .redirect(reqwest::redirect::Policy::limited(10))
-        .build()
-        .map_err(|error| format!("Не удалось подготовить загрузку обновления: {error}"))?;
+async fn download_update_file(
+    client: &reqwest::Client,
+    url: &str,
+    size_hint: Option<u64>,
+    dest: &std::path::Path,
+    app: &AppHandle,
+) -> Result<u64, String> {
+    use std::io::Write;
     let mut response = client
-        .get(&manifest.url)
+        .get(url)
         .header(reqwest::header::ACCEPT, "application/octet-stream")
         .send()
         .await
@@ -1373,7 +1467,7 @@ async fn download_update(app: AppHandle) -> Result<(), String> {
             response.status().as_u16()
         ));
     }
-    let total = response.content_length().or(manifest.size);
+    let total = response.content_length().or(size_hint);
     let _ = app.emit(
         "mail:update-progress",
         UpdateProgress {
@@ -1382,10 +1476,10 @@ async fn download_update(app: AppHandle) -> Result<(), String> {
             total,
         },
     );
-    let mut file = std::fs::File::create(&temp).map_err(err_string)?;
+    let mut file = std::fs::File::create(dest).map_err(err_string)?;
     let mut downloaded: u64 = 0;
-    // Emit progress at most every 200 ms: a 60 MB APK arrives in thousands of chunks, and
-    // forwarding every chunk to the Android WebView floods its main thread and stalls the UI.
+    // Emit progress at most every 200 ms: forwarding every chunk to the Android WebView
+    // floods its main thread and stalls the UI.
     let mut last_emit = std::time::Instant::now() - StdDuration::from_secs(1);
     while let Some(chunk) = response
         .chunk()
@@ -1415,6 +1509,165 @@ async fn download_update(app: AppHandle) -> Result<(), String> {
             total: total.or(Some(downloaded)),
         },
     );
+    Ok(downloaded)
+}
+
+/// `true` when the file's SHA-256 equals the expected manifest hash.
+#[cfg(target_os = "android")]
+fn file_matches_sha256(path: &std::path::Path, expected: &str) -> Result<bool, String> {
+    use sha2::Digest;
+    use std::io::Read;
+    let mut hasher = sha2::Sha256::new();
+    let mut reader = std::fs::File::open(path).map_err(err_string)?;
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = reader.read(&mut buffer).map_err(err_string)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    let actual: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(actual.eq_ignore_ascii_case(expected))
+}
+
+#[cfg(target_os = "android")]
+fn set_pending_apk(app: &AppHandle, path: std::path::PathBuf) {
+    let state = app.state::<AppState>();
+    let mut pending = state
+        .pending_apk
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *pending = Some(PendingAndroidUpdate { path });
+}
+
+/// Downloads the Android APK to the app cache, verifies its SHA-256 and keeps it ready to install.
+/// Emits `mail:update-progress` with `downloading` chunks and a final `verifying` phase.
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn download_update(app: AppHandle) -> Result<(), String> {
+    let manifest = fetch_android_manifest().await?;
+    if !android_update::is_newer(&manifest.version, APP_VERSION) {
+        return Err("Обновлений нет — установлена последняя версия WBS Mail.".into());
+    }
+    android_update::validate_apk_url(&manifest.url)?;
+    let sha256 = manifest
+        .sha256
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "В манифесте обновления нет контрольной суммы APK.".to_string())?;
+    if !android_update::valid_sha256(sha256) {
+        return Err("Некорректная контрольная сумма APK в манифесте обновления.".into());
+    }
+    let safe_version: String = manifest
+        .version
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '.' || *ch == '-')
+        .collect();
+    if safe_version.is_empty() {
+        return Err("Некорректная версия в манифесте обновления.".into());
+    }
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(err_string)?
+        .join("updates");
+    std::fs::create_dir_all(&dir).map_err(err_string)?;
+    // Never keep APKs from earlier updates around: the phone only needs the pending one.
+    android_update::cleanup_update_cache(&dir, None);
+    let path = dir.join(format!("wbs-mail-{safe_version}.apk"));
+    let temp = dir.join(format!("wbs-mail-{safe_version}.apk.part"));
+    let _ = std::fs::remove_file(&temp);
+    let client = reqwest::Client::builder()
+        .user_agent(format!("WBS-Mail/{APP_VERSION}"))
+        .connect_timeout(StdDuration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .build()
+        .map_err(|error| format!("Не удалось подготовить загрузку обновления: {error}"))?;
+
+    // Delta update: if the manifest carries a bsdiff patch from the installed version, download
+    // just the patch, rebuild the full APK from the installed one and verify its SHA-256. Any
+    // failure silently falls back to the regular full-APK download below.
+    if let Some(patch) = manifest.patch.as_ref() {
+        let from = patch.from.trim();
+        if from == APP_VERSION && android_update::validate_apk_url(&patch.url).is_ok() {
+            let patch_temp = dir.join(format!("wbs-mail-{safe_version}.patch.part"));
+            let _ = std::fs::remove_file(&patch_temp);
+            let patch_downloaded = match download_update_file(
+                &client,
+                &patch.url,
+                patch.size,
+                &patch_temp,
+                &app,
+            )
+            .await
+            {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    eprintln!("[wbs-mail] delta patch download failed: {error}");
+                    let _ = std::fs::remove_file(&patch_temp);
+                    0
+                }
+            };
+            if patch_downloaded > 0 {
+                let _ = app.emit(
+                    "mail:update-progress",
+                    UpdateProgress {
+                        phase: "verifying".into(),
+                        downloaded: 0,
+                        total: None,
+                    },
+                );
+                match android_update::current_apk_path() {
+                    Ok(installed) => {
+                        match android_update::apply_bsdiff_patch(
+                            std::path::Path::new(&installed),
+                            &patch_temp,
+                            &temp,
+                        ) {
+                            Ok(_) => {
+                                let _ = std::fs::remove_file(&patch_temp);
+                                match file_matches_sha256(&temp, sha256) {
+                                    Ok(true) => {
+                                        std::fs::rename(&temp, &path).map_err(err_string)?;
+                                        set_pending_apk(&app, path);
+                                        return Ok(());
+                                    }
+                                    Ok(false) => {
+                                        eprintln!("[wbs-mail] delta patch result mismatch; downloading full APK");
+                                        let _ = std::fs::remove_file(&temp);
+                                    }
+                                    Err(error) => {
+                                        eprintln!("[wbs-mail] delta patch verify failed: {error}");
+                                        let _ = std::fs::remove_file(&temp);
+                                    }
+                                }
+                            }
+                            Err(error) => {
+                                eprintln!("[wbs-mail] delta patch apply failed: {error}");
+                                let _ = std::fs::remove_file(&temp);
+                                let _ = std::fs::remove_file(&patch_temp);
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("[wbs-mail] installed APK unavailable for delta: {error}");
+                        let _ = std::fs::remove_file(&patch_temp);
+                    }
+                }
+            }
+        }
+    }
+
+    // Full APK (first install after 0.1.9, or fallback when the patch could not be used).
+    android_update::cleanup_update_cache(&dir, None);
+    let _ = std::fs::remove_file(&temp);
+    download_update_file(&client, &manifest.url, manifest.size, &temp, &app).await?;
     let _ = app.emit(
         "mail:update-progress",
         UpdateProgress {
@@ -1423,34 +1676,12 @@ async fn download_update(app: AppHandle) -> Result<(), String> {
             total: None,
         },
     );
-    let mut hasher = sha2::Sha256::new();
-    {
-        let mut reader = std::fs::File::open(&temp).map_err(err_string)?;
-        let mut buffer = [0u8; 64 * 1024];
-        loop {
-            let read = reader.read(&mut buffer).map_err(err_string)?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..read]);
-        }
-    }
-    let actual: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    if !actual.eq_ignore_ascii_case(sha256) {
+    if !file_matches_sha256(&temp, sha256)? {
         let _ = std::fs::remove_file(&temp);
         return Err("Скачанный APK не совпал по контрольной сумме — обновление отменено.".into());
     }
     std::fs::rename(&temp, &path).map_err(err_string)?;
-    let state = app.state::<AppState>();
-    let mut pending = state
-        .pending_apk
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    *pending = Some(PendingAndroidUpdate { path });
+    set_pending_apk(&app, path);
     Ok(())
 }
 
@@ -2536,6 +2767,22 @@ fn build_real_engine(db_path: &PathBuf) -> Result<Arc<Engine>, Box<dyn std::erro
     )))
 }
 
+/// Secret store for the optional translation API key (same platform storages as passwords).
+fn build_translate_secrets() -> SharedSecretStore {
+    #[cfg(windows)]
+    {
+        Arc::new(KeyringSecretStore::new(REAL_KEYRING_SERVICE))
+    }
+    #[cfg(target_os = "android")]
+    {
+        Arc::new(android_secrets::AndroidSecretStore::new())
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
+    {
+        Arc::new(MemorySecretStore::new())
+    }
+}
+
 // Exports the JNI entry points Tauri's Android runtime looks for; a no-op on desktop.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -2632,6 +2879,7 @@ pub fn run() {
             app.manage(AppState {
                 real_engine,
                 real_support_note,
+                translate_secrets: build_translate_secrets(),
                 oauth: Mutex::new(None),
                 oauth_counter: AtomicUsize::new(0),
                 minimize_to_tray: AtomicBool::new(minimize_to_tray),
@@ -2677,6 +2925,10 @@ pub fn run() {
             install_downloaded_update,
             load_ui_prefs,
             save_ui_prefs,
+            get_translate_settings,
+            set_translate_key,
+            clear_translate_key,
+            translate_text,
             load_inline_images,
             fetch_remote_image,
             set_app_logo
@@ -3237,6 +3489,10 @@ mod tests {
             hyperglass: None,
             minimize_to_tray: Some(false),
             notifications: Some(true),
+            translate_provider: Some("deepl".into()),
+            translate_auto: Some(true),
+            translate_folder_id: Some("b1g-folder".into()),
+            translate_warned: Some(true),
         };
         write_ui_prefs(&path, &first).expect("write prefs");
         assert_eq!(read_ui_prefs(&path), first);
@@ -3264,6 +3520,10 @@ mod tests {
         assert_eq!(legacy.wbsglass, None);
         assert_eq!(legacy.minimize_to_tray, None);
         assert_eq!(legacy.notifications, None);
+        assert_eq!(legacy.translate_provider, None);
+        assert_eq!(legacy.translate_auto, None);
+        assert_eq!(legacy.translate_folder_id, None);
+        assert_eq!(legacy.translate_warned, None);
 
         // A profile saved by the first HyperGlass build keeps its parameters as `wbsglass`, and
         // saving it back drops the legacy `hyperglass` key.

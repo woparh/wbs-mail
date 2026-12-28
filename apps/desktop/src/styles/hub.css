@@ -2338,7 +2338,59 @@ html[data-platform="android"] *::before,
 html[data-platform="android"] *::after {
   backdrop-filter: none !important;
 }
+/* Android: a full-screen 46px blur layer (inset -28%) plus mix-blend-mode grain costs far
+   more GPU tile memory than a phone WebView has and makes scrolling stutter (logcat:
+   "tile memory limits exceeded"). Keep the same aurora as plain gradients: no blur filter,
+   no blend mode, no compositor layer. */
 html[data-platform="android"] .hub-root.app-bg::after {
+  animation: none !important;
+  filter: none !important;
+  will-change: auto !important;
+  opacity: 0.72;
+}
+html[data-platform="android"] .hub-root.app-bg::before {
+  mix-blend-mode: normal;
+  opacity: 0.28;
+}
+html[data-platform="android"][data-theme="light"] .hub-root.app-bg::after {
+  opacity: 0.55;
+}
+html[data-platform="android"][data-theme="light"] .hub-root.app-bg::before {
+  opacity: 0.2;
+}
+/* Intro/legal glows: keep the soft colour, drop the endless transform animation and layer. */
+html[data-platform="android"] .orb,
+html[data-platform="android"] .ob-glow {
+  animation: none !important;
+  will-change: auto !important;
+}
+/* Android: endless decorative loops keep the WebView from ever going idle (and the looped
+   SVG logo repaints the whole screen every frame). Static logo and dots are enough on a
+   phone; spinners that show real work stay untouched. */
+html[data-platform="android"] .bl-anim .bl-seg,
+html[data-platform="android"] .bl-anim .bl-s1,
+html[data-platform="android"] .bl-anim .bl-s2,
+html[data-platform="android"] .bl-anim .bl-s3,
+html[data-platform="android"] .bl-anim .bl-s4,
+html[data-platform="android"] .bl-anim .bl-tileg,
+html[data-platform="android"] .bl-anim .bl-assembly,
+html[data-platform="android"] .bl-anim .bl-sheen,
+html[data-platform="android"] .bl-anim .bl-letters {
+  animation: none !important;
+}
+html[data-platform="android"] .bl-anim .bl-seg,
+html[data-platform="android"] .bl-anim .bl-tileg,
+html[data-platform="android"] .bl-anim .bl-assembly,
+html[data-platform="android"] .bl-anim .bl-letters {
+  opacity: 1;
+  transform: none;
+}
+html[data-platform="android"] .bl-anim .bl-sheen {
+  opacity: 0;
+}
+html[data-platform="android"] .hub-root .rail-dot,
+html[data-platform="android"] .hub-root .status-pill i,
+html[data-platform="android"] .hub-root .upd-banner i {
   animation: none !important;
 }
 html[data-platform="android"] .sheen > .sheen-line::after {

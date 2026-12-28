@@ -1,6 +1,6 @@
 import { Icon, LogoMark } from "../icons";
 import { DEFAULT_LOGO, type LogoVariant } from "../logo";
-import { secretStoreLabel } from "../platform";
+import { isAndroid, secretStoreLabel } from "../platform";
 
 interface WelcomeProps {
   logo?: LogoVariant;
@@ -24,8 +24,9 @@ export function Welcome({ logo = DEFAULT_LOGO, supported, supportNote, onConnect
         {supported ? (
           <>
             <p className="welcome-lead">
-              Подключите почтовый ящик — Gmail, Яндекс Почту, VK Mail, Outlook или свой сервер по
-              IMAP. Письма из всех ящиков появятся в одной ленте.
+              {isAndroid
+                ? "Подключите почтовый ящик — Gmail, Яндекс Почту, VK Mail, iCloud, Yahoo или свой сервер по IMAP. Письма из всех ящиков появятся в одной ленте."
+                : "Подключите почтовый ящик — Gmail, Яндекс Почту, VK Mail, Outlook или свой сервер по IMAP. Письма из всех ящиков появятся в одной ленте."}
             </p>
             <button type="button" className="btn primary welcome-connect" onClick={onConnect}>
               <Icon name="plus" size={16} />

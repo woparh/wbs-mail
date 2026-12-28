@@ -9,7 +9,8 @@ import { LegalDialog } from "./LegalDialog";
 import { WbsGlassSettings } from "./WbsGlassSettings";
 import { HubToggle, PageHead, SetGroup } from "./HubChrome";
 import { ProviderLogo } from "./ProviderLogo";
-import type { AccountOverview, WbsGlassPrefs } from "../types";
+import { TranslateSettings } from "./TranslateSettings";
+import type { AccountOverview, TranslateProviderId, WbsGlassPrefs } from "../types";
 import {
   isAndroid,
   openAndroidNotificationSettings,
@@ -50,6 +51,14 @@ interface SettingsProps {
   supportNote: string | null;
   onConnect: () => void;
   onRemoveAccount: (accountId: string) => Promise<unknown>;
+  translateProvider: TranslateProviderId;
+  onTranslateProviderChange: (provider: TranslateProviderId) => void;
+  translateAuto: boolean;
+  onTranslateAutoChange: (auto: boolean) => void;
+  translateFolderId: string;
+  onTranslateFolderChange: (folderId: string) => void;
+  translateWarned: boolean;
+  onTranslateWarnedChange: (warned: boolean) => void;
 }
 
 const CATS: Array<{ id: SettingsSection; label: string; icon: IconName; color: string }> = [
@@ -61,7 +70,8 @@ const CATS: Array<{ id: SettingsSection; label: string; icon: IconName; color: s
 ];
 
 const GROUP_HAY: Record<SettingsSection, string> = {
-  accounts: "почта почтовые ящики подключить добавить удалить gmail яндекс vk mail outlook icloud yahoo imap пароль приложение",
+  accounts:
+    "почта почтовые ящики подключить добавить удалить gmail яндекс vk mail outlook icloud yahoo imap пароль приложение перевод переводчик переводить язык ключ deepl google cloud yandex translate",
   appearance:
     "оформление тема тёмная светлая акцент палитра цвет логотип логотипчик конверт стекло wbsglass hyperglass снег снегопад матовость оттенок преломление насыщенность заливка прозрачность рабочий стол",
   notifications:
@@ -114,6 +124,14 @@ export function Settings({
   supportNote,
   onConnect,
   onRemoveAccount,
+  translateProvider,
+  onTranslateProviderChange,
+  translateAuto,
+  onTranslateAutoChange,
+  translateFolderId,
+  onTranslateFolderChange,
+  translateWarned,
+  onTranslateWarnedChange,
 }: SettingsProps) {
   const [legalDoc, setLegalDoc] = useState<LegalDocId | null>(null);
   const [query, setQuery] = useState("");
@@ -226,7 +244,7 @@ export function Settings({
 
       <div className="set-layout">
         <nav className={`set-nav glass${q ? " off" : ""}`} aria-label="Разделы настроек">
-          {CATS.map((item) => {
+          {CATS.filter((item) => !isAndroid || item.id !== "startup").map((item) => {
             const active = !q && section === item.id;
             return (
               <button
@@ -460,6 +478,17 @@ export function Settings({
                     </div>
                   </>
                 )}
+                <TranslateSettings
+                  provider={translateProvider}
+                  onProviderChange={onTranslateProviderChange}
+                  auto={translateAuto}
+                  onAutoChange={onTranslateAutoChange}
+                  folderId={translateFolderId}
+                  onFolderChange={onTranslateFolderChange}
+                  warned={translateWarned}
+                  onWarnedChange={onTranslateWarnedChange}
+                  onNotify={onNotify}
+                />
               </div>
             </SetGroup>
 
@@ -468,7 +497,7 @@ export function Settings({
               icon="palette"
               color="#c4b5fd"
               title="Оформление"
-              sub={`Тема, акцент, логотип, снег и стекло${accent ? ` · палитра «${ACCENTS.find((item) => item.id === accent)?.label ?? accent}»` : ""}`}
+              sub={`${isAndroid ? "Тема, акцент и логотип" : "Тема, акцент, логотип, снег и стекло"}${accent ? ` · палитра «${ACCENTS.find((item) => item.id === accent)?.label ?? accent}»` : ""}`}
               focus={!q && section === "appearance"}
               forceOpen={force("appearance")}
             >
@@ -540,7 +569,7 @@ export function Settings({
               </div>
 
               <div className="set-col set-full">
-                <span className="label">Логотип</span>
+                <span className="label">{isAndroid ? "Логотип в приложении" : "Логотип"}</span>
                 <div className="logo-cards" role="radiogroup" aria-label="Выбор логотипа WBS Mail">
                   {LOGO_VARIANTS.map((item) => {
                     const on = logo === item.id;
@@ -572,41 +601,49 @@ export function Settings({
                 </div>
               </div>
 
-              <div className="set-row set-full">
-                <div className="txt">
-                  <b>Снег на фоне</b>
-                  <small>
-                    Мягкий падающий снег поверх фоновой авроры. Включён по умолчанию, отключается
-                    здесь же.
-                  </small>
-                </div>
-                <HubToggle
-                  on={snow}
-                  onChange={(next) => {
-                    onSnowChange(next);
-                    onNotify("ok", next ? "Снег включён" : "Снег выключен");
-                  }}
-                  label="Снег на фоне"
-                />
-              </div>
+              {/* Snow and live WBSGlass blur are desktop-only: Android turns backdrop
+                  filters off and keeps its own opaque aurora, so these controls are hidden
+                  there instead of offering settings that do nothing. */}
+              {!isAndroid && (
+                <>
+                  <div className="set-row set-full">
+                    <div className="txt">
+                      <b>Снег на фоне</b>
+                      <small>
+                        Мягкий падающий снег поверх фоновой авроры. Включён по умолчанию,
+                        отключается здесь же.
+                      </small>
+                    </div>
+                    <HubToggle
+                      on={snow}
+                      onChange={(next) => {
+                        onSnowChange(next);
+                        onNotify("ok", next ? "Снег включён" : "Снег выключен");
+                      }}
+                      label="Снег на фоне"
+                    />
+                  </div>
 
-              <WbsGlassSettings
-                value={wbsglass}
-                onPreview={onWbsGlassPreview}
-                onCommit={(next) => {
-                  onWbsGlassCommit(next);
-                  onNotify("ok", "Параметры WBSGlass сохранены");
-                }}
-              />
+                  <WbsGlassSettings
+                    value={wbsglass}
+                    onPreview={onWbsGlassPreview}
+                    onCommit={(next) => {
+                      onWbsGlassCommit(next);
+                      onNotify("ok", "Параметры WBSGlass сохранены");
+                    }}
+                  />
 
-              <div className="settings-glass-note set-full">
-                <span className="settings-glass-dot" aria-hidden="true" />
-                <p>
-                  {isAndroid
-                    ? "На Android интерфейс использует выбранный акцент, логотип и полупрозрачные панели."
-                    : "Жидкое стекло: окно прозрачное, а размытие фона делает сама Windows. Когда WBSGlass включён, нативный Acrylic снимается и за панелями виден рабочий стол. Светлая и тёмная темы меняют оттенок стекла. Акцент, тема и логотип сохраняются между запусками."}
-                </p>
-              </div>
+                  <div className="settings-glass-note set-full">
+                    <span className="settings-glass-dot" aria-hidden="true" />
+                    <p>
+                      Жидкое стекло: окно прозрачное, а размытие фона делает сама Windows. Когда
+                      WBSGlass включён, нативный Acrylic снимается и за панелями виден рабочий стол.
+                      Светлая и тёмная темы меняют оттенок стекла. Акцент, тема и логотип
+                      сохраняются между запусками.
+                    </p>
+                  </div>
+                </>
+              )}
             </SetGroup>
 
             <SetGroup
@@ -673,6 +710,7 @@ export function Settings({
               </div>
             </SetGroup>
 
+            {!isAndroid && (
             <SetGroup
               id="startup"
               icon="rocket"
@@ -766,6 +804,7 @@ export function Settings({
                 </>
               )}
             </SetGroup>
+            )}
 
             <SetGroup
               id="documents"

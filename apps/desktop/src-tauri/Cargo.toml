@@ -1,6 +1,6 @@
 [package]
 name = "wbs-mail-desktop"
-version = "0.1.9"
+version = "0.2.1"
 description = "WBS Mail — настольный почтовый клиент WopBlockStudio"
 authors = ["WopBlockStudio"]
 edition = "2021"
@@ -53,3 +53,13 @@ jni = "0.21"
 ndk-context = "0.1"
 # SHA-256 of the downloaded update APK (already in the lockfile via other crates).
 sha2 = "0.10"
+# Delta updates: bsdiff 4.x patches applied on the phone instead of downloading the whole APK.
+qbsdiff = "1.4.4"
+
+# Smaller release binaries (Android APK is ~92% the Rust .so): LTO + size optimisation + abort.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

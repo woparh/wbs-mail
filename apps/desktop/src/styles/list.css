@@ -148,17 +148,20 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
+/* One compact mailbox picker instead of a horizontal row of tall pills: the dropdown carries
+   every address, and the trigger never takes more than one line above the search field. */
 .narrow-accounts {
+  position: relative;
   display: none;
-  gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 2px;
+  min-width: 0;
 }
 .acct-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   height: 28px;
   padding: 0 10px;
   border-radius: 999px;
@@ -168,11 +171,27 @@
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
-.acct-pill.active {
+.acct-pill:hover {
+  color: var(--text);
+  border-color: var(--stroke-2);
+}
+.narrow-accounts-btn.open {
   color: var(--text);
   background: var(--glass-hi-2);
   border-color: var(--stroke-2);
+}
+.narrow-accounts-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.narrow-accounts .topbar-menu {
+  top: calc(100% + 8px);
+  width: min(330px, calc(100vw - 44px));
 }
 .acct-dot {
   flex: 0 0 8px;
@@ -279,10 +298,14 @@
   font-weight: 700;
 }
 .msg-provider {
-  flex: 0 0 auto;
-  font-size: 10.5px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 56%;
+  overflow: hidden;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   opacity: 0.9;
 }
 .msg-date {

@@ -12,6 +12,9 @@
   height: 46px;
   padding: 0 10px 0 12px;
   border-radius: 16px;
+  /* The mailbox dropdown hangs below the strip, so the panel must not clip it. */
+  overflow: visible;
+  z-index: 20;
 }
 .topbar-left {
   flex: 1 1 auto;
@@ -27,17 +30,104 @@
   gap: 6px;
 }
 .topbar-accounts {
+  position: relative;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.topbar-accounts::-webkit-scrollbar {
-  display: none;
+.topbar-accounts-btn.open .topbar-chev {
+  transform: rotate(180deg);
+}
+.topbar-chev {
+  flex: none;
+  margin-left: 1px;
+  opacity: 0.62;
+  transition: transform 0.15s ease;
+}
+.topbar-menu {
+  position: absolute;
+  top: calc(100% + 9px);
+  left: 0;
+  z-index: 75;
+  width: min(330px, calc(100vw - 32px));
+  max-height: min(430px, 70vh);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--stroke-2);
+  border-radius: 16px;
+  background: var(--panel-grad), var(--bg-1);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  animation: pop-in 0.16s ease-out;
+}
+.topbar-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+  transition: background 0.14s, color 0.14s;
+}
+.topbar-menu-item:hover {
+  background: var(--glass-hi);
+  color: var(--text);
+}
+.topbar-menu-item.active {
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent-2) 18%, transparent);
+}
+.topbar-menu-ic {
+  flex: 0 0 18px;
+  width: 18px;
+  display: grid;
+  place-items: center;
+  color: var(--accent-text);
+}
+.topbar-menu-txt {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.topbar-menu-txt b {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar-menu-txt small {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar-menu-item.active .topbar-menu-txt small {
+  color: var(--accent-text);
+  opacity: 0.85;
+}
+.topbar-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--stroke);
+}
+.topbar-menu .topbar-dot {
+  margin: 0 5px;
 }
 .topbar-pill {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -51,6 +141,12 @@
   font-weight: 600;
   white-space: nowrap;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.topbar-pill-name {
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .topbar-pill:hover {
   background: var(--glass-hi);
