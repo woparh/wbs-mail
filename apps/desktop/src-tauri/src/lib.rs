@@ -576,15 +576,21 @@ async fn save_and_sync_account(
     }
 }
 
-/// Only the project's own GitHub pages, release downloads and the WBS website may be opened
-/// from the UI. Keeps a compromised web view from launching arbitrary URLs via the shell.
+/// Only the project's own GitHub pages, release downloads, the WBS website and Google's
+/// app-password page may be opened from the UI. Keeps a compromised web view from launching
+/// arbitrary URLs via the shell.
 fn validate_external_url(url: &str) -> Result<(), String> {
     const ALLOWED: [&str; 2] = [
         "https://github.com/woparh/wbs-mail",
         "https://wopblockstudio.ru",
     ];
+    const ALLOWED_EXACT: [&str; 1] = ["https://myaccount.google.com/apppasswords"];
     let trimmed = url.trim();
-    let ok = ALLOWED.iter().any(|base| {
+    let ok = ALLOWED_EXACT.iter().any(|base| {
+        trimmed == *base
+            || trimmed.starts_with(&format!("{base}?"))
+            || trimmed.starts_with(&format!("{base}#"))
+    }) || ALLOWED.iter().any(|base| {
         trimmed == *base
             || trimmed.starts_with(&format!("{base}/"))
             || trimmed.starts_with(&format!("{base}?"))
@@ -2140,6 +2146,12 @@ mod tests {
             validate_external_url("https://github.com/woparh/wbs-mail/releases/latest").is_ok()
         );
         assert!(validate_external_url("https://wopblockstudio.ru").is_ok());
+        assert!(validate_external_url("https://myaccount.google.com/apppasswords").is_ok());
+        assert!(validate_external_url("https://myaccount.google.com/apppasswords?hl=ru").is_ok());
+        assert!(validate_external_url("https://myaccount.google.com/").is_err());
+        assert!(
+            validate_external_url("https://myaccount.google.com.evil.com/apppasswords").is_err()
+        );
         assert!(validate_external_url("https://github.com/woparh/wbs-mail-evil").is_err());
         assert!(validate_external_url("http://github.com/woparh/wbs-mail").is_err());
         assert!(validate_external_url("https://example.com/woparh/wbs-mail").is_err());

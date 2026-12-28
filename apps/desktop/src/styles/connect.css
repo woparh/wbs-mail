@@ -657,6 +657,18 @@ html[data-platform="windows"] .connect {
   padding: 0 10px;
   font-size: 12px;
 }
+
+.connect-apppasswords {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: -3px;
+}
+
+.connect-apppasswords .connect-hint {
+  min-width: 0;
+}
 .connect-modes {
   display: flex;
   flex-wrap: wrap;

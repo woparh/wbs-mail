@@ -32,6 +32,7 @@ type Step = "provider" | "auth" | "waiting" | "success";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const OAUTH_REDIRECT = "http://127.0.0.1:53682/callback";
+const GMAIL_APP_PASSWORDS_URL = "https://myaccount.google.com/apppasswords";
 
 const PROVIDER_MARKS: Record<ProviderKind, string> = {
   gmail: "G",
@@ -359,6 +360,15 @@ export function ConnectWizard({
     };
   }, [oauth, step]);
 
+  const openGmailAppPasswords = async () => {
+    setError(null);
+    try {
+      await api.openExternalLink(GMAIL_APP_PASSWORDS_URL);
+    } catch (openError) {
+      setError(errorText(openError));
+    }
+  };
+
   const reopenBrowser = async () => {
     if (!oauth) return;
     setReopenError(null);
@@ -652,6 +662,13 @@ export function ConnectWizard({
                         type="password"
                         value={password}
                         onChange={(event) => setPassword(event.target.value)}
+                        onPaste={(event) => {
+                          if (provider === "custom") return;
+                          const pasted = event.clipboardData.getData("text");
+                          if (!pasted) return;
+                          event.preventDefault();
+                          setPassword(normalizeAppPassword(pasted, provider));
+                        }}
                         placeholder={
                           provider === "custom"
                             ? "Пароль"
@@ -664,6 +681,22 @@ export function ConnectWizard({
                         disabled={busy}
                       />
                     </label>
+
+                    {provider === "gmail" && authMode === "app_password" && !isAndroid && (
+                      <div className="connect-apppasswords">
+                        <button
+                          type="button"
+                          className="btn ghost connect-change"
+                          onClick={() => void openGmailAppPasswords()}
+                          disabled={busy}
+                        >
+                          Открыть пароли приложений Google
+                        </button>
+                        <span className="connect-hint">
+                          Откроется страница Google, где создаётся пароль из 16 букв.
+                        </span>
+                      </div>
+                    )}
 
                     {provider === "custom" && (
                       <div className="connect-custom">
@@ -764,9 +797,8 @@ export function ConnectWizard({
                       <div className="connect-note warn" role="note">
                         <Icon name="alert" size={15} />
                         <p>
-                          Пароль приложения Gmail состоит из 16 букв. Обычный пароль или пароль
-                          другой длины Gmail не примет: включите двухэтапную аутентификацию и
-                          создайте пароль приложения в настройках аккаунта Google.
+                          Похоже, это не пароль приложения Gmail: он состоит ровно из 16 букв,
+                          которые Google показывает группами по четыре.
                         </p>
                       </div>
                     )}
