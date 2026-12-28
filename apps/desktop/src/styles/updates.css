@@ -86,11 +86,23 @@
   background: color-mix(in srgb, var(--accent-2) 18%, transparent);
 }
 .topbar-menu-ic {
-  flex: 0 0 18px;
-  width: 18px;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   color: var(--accent-text);
+}
+/* Service logo in the mailbox picker (trigger and dropdown rows). */
+.topbar-logo {
+  flex: 0 0 auto;
+  display: block;
+  border-radius: 5px;
+  pointer-events: none;
+}
+.topbar-menu-ic svg {
+  display: block;
+  border-radius: 5px;
 }
 .topbar-menu-txt {
   flex: 1 1 auto;

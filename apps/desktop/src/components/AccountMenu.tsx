@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AccountOverview } from "../types";
 import { Icon } from "../icons";
+import { ProviderLogo } from "./ProviderLogo";
 import { plural, providerLabel } from "../format";
 
 interface AccountMenuProps {
@@ -90,19 +91,11 @@ export function AccountMenu({
         title={triggerTitle}
       >
         {activeOverview ? (
-          variant === "topbar" ? (
-            <span
-              className="topbar-dot"
-              style={{ background: activeOverview.account.color }}
-              aria-hidden="true"
-            />
-          ) : (
-            <span
-              className="acct-dot"
-              style={{ background: activeOverview.account.color }}
-              aria-hidden="true"
-            />
-          )
+          <ProviderLogo
+            provider={activeOverview.account.provider}
+            size={variant === "topbar" ? 16 : 18}
+            className="topbar-logo"
+          />
         ) : (
           <Icon name="users" size={13} />
         )}
@@ -152,11 +145,9 @@ export function AccountMenu({
                 onClick={() => pickAccount(account.id)}
                 title={`${account.display_name} · ${providerLabel(account.provider)} · ${account.email}`}
               >
-                <span
-                  className="topbar-dot"
-                  style={{ background: account.color }}
-                  aria-hidden="true"
-                />
+                <span className="topbar-menu-ic" aria-hidden="true">
+                  <ProviderLogo provider={account.provider} size={22} />
+                </span>
                 <span className="topbar-menu-txt">
                   <b>{providerLabel(account.provider)}</b>
                   <small>{account.email || account.display_name}</small>

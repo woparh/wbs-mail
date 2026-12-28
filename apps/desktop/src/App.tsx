@@ -1849,8 +1849,16 @@ export default function App() {
   const hasAccounts = boot.accounts.length > 0;
   const showAccounts = hasAccounts;
 
+  const overlayOpen = Boolean(
+    compose ||
+      connectOpen ||
+      (updateOpen && updateInfo?.available) ||
+      afterUpdateVersion ||
+      dragActive,
+  );
+
   return (
-    <div className="app-bg hub-root">
+    <div className={`app-bg hub-root${overlayOpen ? " has-overlay" : ""}`}>
       {snow && !isAndroid && (
         <div className="snow-layer" aria-hidden="true">
           <i />
@@ -1872,6 +1880,7 @@ export default function App() {
           unreadInbox={totalUnread}
           hasWhatsNew={whatsNewSeen !== boot.version}
           hasUpdate={Boolean(updateInfo?.available)}
+          overlayOpen={overlayOpen}
         />
 
         <main className={`content${tab === "mail" ? " content--mail" : ""}`}>

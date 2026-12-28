@@ -45,6 +45,7 @@ export type IconName =
   | "file"
   | "github"
   | "translate"
+  | "more"
   | "spinner";
 
 const PATHS: Record<IconName, ReactNode> = {
@@ -278,6 +279,13 @@ const PATHS: Record<IconName, ReactNode> = {
       <circle cx="12" cy="12" r="9.5" />
       <path d="M3 12h18" />
       <path d="M12 2.5c2.7 2.6 4 6 4 9.5s-1.3 6.9-4 9.5c-2.7-2.6-4-6-4-9.5s1.3-6.9 4-9.5z" />
+    </>
+  ),
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="12" r="1" fill="currentColor" stroke="none" />
     </>
   ),
   spinner: <path d="M21 12a9 9 0 1 1-6.22-8.56" />,

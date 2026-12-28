@@ -636,6 +636,15 @@
   position: relative;
   z-index: 1;
   margin: 10px 26px 4px;
+  /* Long release notes scroll inside the dialog instead of pushing the buttons out. */
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.after-dlg > .after-head,
+.after-dlg > .upd-dlg-foot {
+  flex: 0 0 auto;
 }
 
 @keyframes updFade {
@@ -804,6 +813,11 @@ html[data-platform="android"] .upd-back {
   padding-right: calc(12px + env(safe-area-inset-right, 0px));
   padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   padding-left: calc(12px + env(safe-area-inset-left, 0px));
+}
+/* The safe-area padding shrinks the room inside .upd-back; without it the dialog bottom
+   (and its buttons) went below the screen on phones with a status-bar inset. */
+html[data-platform="android"] .upd-dlg {
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
 }
 
 @media (prefers-reduced-motion: reduce) {
