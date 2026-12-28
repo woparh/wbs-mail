@@ -1,6 +1,6 @@
 [package]
 name = "wbs-mail-desktop"
-version = "0.1.8"
+version = "0.1.9"
 description = "WBS Mail — настольный почтовый клиент WopBlockStudio"
 authors = ["WopBlockStudio"]
 edition = "2021"

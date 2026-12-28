@@ -2,6 +2,15 @@
 
 Подробности об автообновлении — в [docs/UPDATES.md](docs/UPDATES.md). Готовые сборки — в [Releases](https://github.com/woparh/wbs-mail/releases/latest).
 
+## 0.1.9 — 28.12.2026
+
+**Android: исправлено сохранение паролей в Keystore (ошибка «Java exception was thrown»)**
+
+- **Что было.** В release-сборках 0.1.7 и 0.1.8 (R8, `optimization.enable = true`) `SecretStoreBridge.setSecret`/`getSecret`/`deleteSecret` переименовывались или вырезались: в `proguard-rules.pro` было `-keep` только для `ApkUpdateBridge`. Rust вызывает методы моста через JNI по точным именам, поэтому `FindClass` проходил, а `CallStaticBooleanMethod("setSecret")` падал с `Java exception was thrown`. В dex 0.1.8 строки `SecretStoreBridge` были, а `setSecret`/`getSecret`/`deleteSecret` отсутствовали. В итоге на Android не сохранялся пароль при подключении ящика (Gmail, Яндекс, VK, Mail.ru и др.), а вместе с ним не работали удаление секрета и проверка хранилища.
+- **Исправление.** В `apps/desktop/src-tauri/gen/android/app/proguard-rules.pro` добавлено `-keep class ru.wopblockstudio.mail.SecretStoreBridge { public static <methods>; }` с комментарием о причине — рядом с существующим `-keep` для `ApkUpdateBridge`.
+- **Проверка.** В dex собранного release-APK 0.1.9 (dexdump) класс `SecretStoreBridge` содержит методы `setSecret`, `getSecret`, `deleteSecret` с исходными именами и сигнатурами (в dex 0.1.8 их не было). На эмуляторе Android 15 вызов `remove_account` с несуществующим id (внутри `engine.remove_account` всегда вызывает `secrets.delete` → JNI `deleteSecret`) в 0.1.9 проходит JNI и возвращает «Ящик не найден», а на 0.1.8 с тем же вызовом воспроизводится «Android Keystore: Java exception was thrown». Реальное подключение к почтовому серверу (`setSecret`/`getSecret` через вход) на эмуляторе не выполнялось; живой телефон не использовался.
+- **Совместимость:** настройки из 0.1.8 сохраняются; версии в манифестах — 0.1.9 (`versionCode` 1009); Windows-сборка без функциональных изменений.
+
 ## 0.1.8 — 28.12.2026
 
 **Исправления после 0.1.7: светлая корзина, список, клавиатура и массовые действия**

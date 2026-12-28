@@ -5,6 +5,13 @@
     public static <methods>;
 }
 
+# SecretStoreBridge.setSecret/getSecret/deleteSecret are also called from Rust through JNI by
+# exact names. Without this keep R8 renames the @JvmStatic methods in release builds and every
+# password/token save fails with "Android Keystore: Java exception was thrown".
+-keep class ru.wopblockstudio.mail.SecretStoreBridge {
+    public static <methods>;
+}
+
 # Add project specific ProGuard rules here.
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.
