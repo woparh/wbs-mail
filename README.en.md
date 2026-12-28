@@ -4,7 +4,7 @@
 
 **All your mailboxes in one window.** Gmail, Yandex Mail, VK Mail, Outlook, iCloud, Yahoo and your own IMAP/SMTP server — in a single feed with search, conversations, attachments and notifications. Calm dark glass in the WBS colours, plus a light theme when you prefer it brighter.
 
-A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **0.1.2** · Windows 10/11 x64 · Android 8+ · open source
+A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **0.1.3** · Windows 10/11 x64 · Android 8+ · open source
 
 [![Download for Windows](https://img.shields.io/badge/download-Windows-7655c6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/woparh/wbs-mail/releases/latest)
 [![Android APK](https://img.shields.io/badge/APK-Android-22d3ee?style=for-the-badge&logo=android&logoColor=0a0e1e)](https://github.com/woparh/wbs-mail/releases/latest)
@@ -58,15 +58,15 @@ Ready builds are on the [Releases](https://github.com/woparh/wbs-mail/releases/l
 
 | file | what it is |
 |---|---|
-| `WBS-Mail-0.1.2-x64-setup.exe` | Windows 10/11 x64 WBS-style setup wizard — choice of install folder, desktop and Start menu shortcuts, license, progress (uninstall via Apps) |
-| `wbs-mail-0.1.2-universal-debug.apk` | Android phones and tablets: arm64-v8a + armeabi-v7a (32-bit ARM) + x86_64. Use this if you are not sure about your phone's architecture |
-| `wbs-mail-0.1.2-arm64-v8a-debug.apk` | Android arm64 — most modern phones (smaller than the universal build) |
-| `wbs-mail-0.1.2-x86_64-debug.apk` | Android emulator and x86_64 devices only — not for phones |
+| `WBS-Mail-0.1.3-x64-setup.exe` | Windows 10/11 x64 WBS-style setup wizard — choice of install folder, desktop and Start menu shortcuts, license, progress (uninstall via Apps) |
+| `wbs-mail-0.1.3-universal-debug.apk` | Android phones and tablets: arm64-v8a + armeabi-v7a (32-bit ARM) + x86_64. Use this if you are not sure about your phone's architecture |
+| `wbs-mail-0.1.3-arm64-v8a-debug.apk` | Android arm64 — most modern phones (smaller than the universal build) |
+| `wbs-mail-0.1.3-x86_64-debug.apk` | Android emulator and x86_64 devices only — not for phones |
 | `latest.json`, `*.sig` | Windows auto-update files downloaded by the app itself |
 
-If Android says the app is incompatible with your phone, the APK architecture does not match: install `wbs-mail-0.1.2-universal-debug.apk` (all architectures: arm64, 32-bit ARM and x86_64) or `arm64-v8a` for a modern phone; the separate `x86_64` build is for the emulator only. The APKs are aligned for 16 KB memory pages (Android 15/16).
+If Android says the app is incompatible with your phone, the APK architecture does not match: install `wbs-mail-0.1.3-universal-debug.apk` (all architectures: arm64, 32-bit ARM and x86_64) or `arm64-v8a` for a modern phone; the separate `x86_64` build is for the emulator only. The APKs are aligned for 16 KB memory pages (Android 15/16).
 
-On first launch accept the terms (license, privacy policy and user agreement), then choose a mail provider, enter your address and an app password — WBS Mail verifies the login and shows your mail in one feed. Hints for Gmail, Yandex, VK Mail and Outlook are built into the setup wizard. On Android you need an app password (where the provider requires one, the regular account password will not work); browser sign-in is not supported on phones yet.
+On first launch accept the terms (license, privacy policy and user agreement), then choose a mail provider, enter your address and an app password — WBS Mail verifies the login and shows your mail in one feed. Hints for Gmail, Yandex, VK Mail and Outlook are built into the setup wizard. For Gmail the wizard has an “Open Google app passwords” button, and the app password can be pasted exactly as Google shows it, spaces included: WBS Mail strips them automatically. On Android you need an app password (where the provider requires one, the regular account password will not work); browser sign-in is not supported on phones yet.
 
 ---
 
@@ -79,7 +79,7 @@ cd apps\desktop
 npm install
 npm run tauri dev        # run the window with hot reload
 npm run tauri build      # NSIS payload → src-tauri\target\release\bundle\nsis
-node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.2-x64-setup.exe
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.3-x64-setup.exe
 ```
 
 The WBS Kit-style Windows setup wizard (WPF) wraps the NSIS payload: `apps/desktop/installer/build-installer.mjs` compiles the shell, appends the payload and, when `TAURI_SIGNING_PRIVATE_KEY` is set (key path or base64), signs the outer exe. The signature in `latest.json` must belong to this outer wizard.

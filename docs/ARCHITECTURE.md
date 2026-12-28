@@ -1,4 +1,4 @@
-# Архитектура WBS Mail (0.1.2)
+# Архитектура WBS Mail (0.1.3)
 
 Краткая и актуальная карта проекта. История решений по версиям — в репозитории разработки; здесь только то, как всё устроено сейчас.
 
@@ -38,7 +38,7 @@
 ### Подключение ящика
 
 1. Мастер `ConnectWizard.tsx` показывает пресеты (Gmail, Яндекс Почта, VK Mail / Mail.ru, Outlook / Microsoft 365, iCloud, Yahoo, свой IMAP/SMTP).
-2. Пароль приложения проверяется входом IMAP до сохранения. Только после успешной проверки аккаунт пишется в SQLite, секрет — в Credential Manager, затем запускается первая синхронизация.
+2. Пароль приложения проверяется входом IMAP до сохранения. Для встроенных сервисов (всё, кроме «Другой почты») он предварительно очищается от пробелов, переносов и невидимых символов; для своей почты остаётся `trim()`. Только после успешной проверки аккаунт пишется в SQLite, секрет — в Credential Manager, затем запускается первая синхронизация.
 3. OAuth 2.0 + PKCE открывает системный браузер, ждёт ответ на `127.0.0.1:53682` и сохраняет токены в Credential Manager. Кнопка доступна, когда для провайдера заданы переменные окружения.
 4. Удаление ящика стирает его локальный кеш, очередь и секрет; письма на сервере не затрагиваются. После удаления последнего ящика снова открывается экран знакомства.
 
@@ -49,7 +49,7 @@
 
 ### Внешние ссылки
 
-`validate_external_url` / `open_external_link` (Rust) и `ThemeBridge.openUrl` (Kotlin) разрешают только `https://github.com/woparh/wbs-mail` (с путями) и `https://wopblockstudio.ru`. Ссылки из писем автоматически не открываются.
+`validate_external_url` / `open_external_link` (Rust) и `ThemeBridge.openUrl` (Kotlin) разрешают только `https://github.com/woparh/wbs-mail` (с путями), `https://wopblockstudio.ru` и точный адрес страницы паролей приложений Google `https://myaccount.google.com/apppasswords` (с `?`/`#`). Ссылки из писем автоматически не открываются.
 
 ## Автообновление (Windows)
 
@@ -91,7 +91,7 @@ npm run tauri build      # NSIS-основа → target\release\bundle\nsis
 
 # фирменный мастер установки WPF вокруг NSIS и подпись внешнего exe
 $env:TAURI_SIGNING_PRIVATE_KEY = '<путь к ключу или base64>'
-node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.2-x64-setup.exe
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.3-x64-setup.exe
 
 # Android (JDK 21, Android SDK/NDK); выравнивание под 16-килобайтные страницы памяти
 $env:RUSTFLAGS = '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384'
@@ -100,7 +100,7 @@ npm run tauri android build -- --debug --apk --target aarch64               # о
 npm run tauri android build -- --debug --apk --target x86_64                # только эмулятор
 ```
 
-Текущая версия — **0.1.2** (Android: реальные ящики по паролю приложения, Android Keystore, автосинхронизация; исправлен цветной логотип). Предыдущий публичный релиз `v0.1.1` содержал установщик Windows, `.sig`, `latest.json`, универсальный APK (arm64 + armv7 + x86_64), отдельные arm64 и x86_64 APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties`.
+Текущая версия — **0.1.3** (простое подключение Gmail: кнопка паролей приложений, очистка пробелов при вставке, понятные ошибки). Предыдущий публичный релиз `v0.1.2` содержал установщик Windows, `.sig`, `latest.json`, универсальный APK (arm64 + armv7 + x86_64), отдельные arm64 и x86_64 APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json` и `gen/android/app/tauri.properties`.
 
 Публикуемые debug-APK — это собранный Tauri APK, из которого убраны отладочные символы нативных библиотек: каждая `lib/<abi>/libwbs_mail_desktop_lib.so` распаковывается, обрабатывается `llvm-strip --strip-debug` из NDK 27 (220 МБ → ~43 МБ на ABI), возвращается в APK без сжатия (`ZIP_STORED`), после чего APK заново выравнивается и подписывается:
 
