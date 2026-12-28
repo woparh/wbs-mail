@@ -108,16 +108,16 @@ Ready builds are on the [Releases](https://github.com/woparh/wbs-mail/releases/l
 | file | what it is |
 |---|---|
 | `WBS-Mail-0.1.6-x64-setup.exe` | Windows 10/11 x64: WBS-style setup wizard — install folder, desktop and Start menu shortcuts, licence, progress; uninstall via Apps |
-| `wbs-mail-0.1.5-universal-debug.apk` | Android 0.1.5 build for phones and tablets: arm64-v8a + armeabi-v7a (32-bit ARM) + x86_64. Use this if you are not sure about your phone's architecture |
-| `wbs-mail-0.1.5-arm64-v8a-debug.apk` | Android arm64 (0.1.5) — most modern phones (smaller than the universal build) |
-| `wbs-mail-0.1.5-x86_64-debug.apk` | Android emulator and x86_64 devices only (0.1.5) — not for phones |
+| `wbs-mail-0.1.6-universal-debug.apk` | Android 0.1.6 build for phones and tablets: arm64-v8a + armeabi-v7a (32-bit ARM) + x86_64. Use this if you are not sure about your phone's architecture |
+| `wbs-mail-0.1.6-arm64-v8a-debug.apk` | Android arm64 (0.1.6) — most modern phones (smaller than the universal build) |
+| `wbs-mail-0.1.6-x86_64-debug.apk` | Android emulator and x86_64 devices only (0.1.6) — not for phones |
 | `latest.json`, `*.sig` | Windows auto-update files downloaded by the app itself |
 
-The Android 0.1.5 build lives in the [v0.1.5 release](https://github.com/woparh/wbs-mail/releases/tag/v0.1.5); there is no separate Android 0.1.6 build in this release.
+The Android 0.1.6 build lives in the [v0.1.6 release](https://github.com/woparh/wbs-mail/releases/tag/v0.1.6); the 0.1.5 APKs remain in the [v0.1.5 release](https://github.com/woparh/wbs-mail/releases/tag/v0.1.5).
 
 **Requirements:** Windows 10/11 x64 with WebView2 (already included in Windows 11) or Android 8+.
 
-If Android says the app is incompatible with your phone, the APK architecture does not match: install `wbs-mail-0.1.5-universal-debug.apk` (all architectures: arm64, 32-bit ARM and x86_64) or `arm64-v8a` for a modern phone; the separate `x86_64` build is for the emulator only. The APKs are aligned for 16 KB memory pages (Android 15/16).
+If Android says the app is incompatible with your phone, the APK architecture does not match: install `wbs-mail-0.1.6-universal-debug.apk` (all architectures: arm64, 32-bit ARM and x86_64) or `arm64-v8a` for a modern phone; the separate `x86_64` build is for the emulator only. The APKs are aligned for 16 KB memory pages (Android 15/16).
 
 On first launch accept the terms (licence, privacy policy and user agreement) once — updates no longer ask again — then choose a mail provider, enter your address and an app password — WBS Mail verifies the login and shows your mail in one feed. For Yandex, enable IMAP and note that a new app password starts working in 2–3 hours; for Mail.ru/VK, link a phone and create an external-app password with full mail access; Outlook and Microsoft 365 require browser sign-in and are not available yet without a configured OAuth client. On Android the official-page button works too, while browser sign-in is not supported on phones yet.
 
