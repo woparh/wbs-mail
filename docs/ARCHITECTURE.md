@@ -89,9 +89,22 @@ npm run tauri build      # NSIS-основа → target\release\bundle\nsis
 $env:TAURI_SIGNING_PRIVATE_KEY = '<путь к ключу или base64>'
 node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.1.1-x64-setup.exe
 
-# Android (JDK 21, Android SDK/NDK)
-npm run tauri android build -- --debug --apk --target x86_64
-npm run tauri android build -- --debug --apk --target aarch64
+# Android (JDK 21, Android SDK/NDK); выравнивание под 16-килобайтные страницы памяти
+$env:RUSTFLAGS = '-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384'
+npm run tauri android build -- --debug --apk --target aarch64 armv7 x86_64   # универсальный APK (arm64 + 32-бит ARM + x86_64)
+npm run tauri android build -- --debug --apk --target aarch64               # отдельный arm64
+npm run tauri android build -- --debug --apk --target x86_64                # только эмулятор
 ```
 
-Релиз `v0.1.1`: установщик Windows, `.sig`, `latest.json` и два APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml` и `tauri.conf.json`.
+Релиз `v0.1.1`: установщик Windows, `.sig`, `latest.json`, универсальный APK (arm64 + armv7 + x86_64), отдельные arm64 и x86_64 APK. Версия хранится в `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml` и `tauri.conf.json`.
+
+Публикуемые debug-APK — это собранный Tauri APK, из которого убраны отладочные символы нативных библиотек: каждая `lib/<abi>/libwbs_mail_desktop_lib.so` распаковывается, обрабатывается `llvm-strip --strip-debug` из NDK 27 (220 МБ → ~43 МБ на ABI), возвращается в APK без сжатия (`ZIP_STORED`), после чего APK заново выравнивается и подписывается:
+
+```powershell
+zipalign -f -P 16 4 app-slim.apk app-aligned.apk
+apksigner sign --ks %USERPROFILE%\.android\debug.keystore --ks-key-alias androiddebugkey `
+  --ks-pass pass:android --key-pass pass:android --out app-final.apk app-aligned.apk
+zipalign -c -P 16 4 app-final.apk
+```
+
+Так `libwbs_mail_desktop_lib.so` остаётся выровненной под 16 КБ (`LOAD ... Align 0x4000`), а APK сохраняет debug-подпись и схемы подписи v2/v3.

@@ -59,9 +59,12 @@ Ready builds are on the [Releases](https://github.com/woparh/wbs-mail/releases/l
 | file | what it is |
 |---|---|
 | `WBS-Mail-0.1.1-x64-setup.exe` | Windows 10/11 x64 WBS-style setup wizard — choice of install folder, desktop and Start menu shortcuts, license, progress (uninstall via Apps) |
-| `wbs-mail-0.1.1-x86_64-debug.apk` | Android x86_64 (emulator and x86_64 devices) |
-| `wbs-mail-0.1.1-arm64-v8a-debug.apk` | Android arm64 (most phones and tablets) |
+| `wbs-mail-0.1.1-universal-debug.apk` | Android phones and tablets: arm64-v8a + armeabi-v7a (32-bit ARM) + x86_64. Use this if you are not sure about your phone's architecture |
+| `wbs-mail-0.1.1-arm64-v8a-debug.apk` | Android arm64 — most modern phones (smaller than the universal build) |
+| `wbs-mail-0.1.1-x86_64-debug.apk` | Android emulator and x86_64 devices only — not for phones |
 | `latest.json`, `*.sig` | Windows auto-update files downloaded by the app itself |
+
+If Android says the app is incompatible with your phone, the APK architecture does not match: install `wbs-mail-0.1.1-universal-debug.apk` (all architectures: arm64, 32-bit ARM and x86_64) or `arm64-v8a` for a modern phone; the separate `x86_64` build is for the emulator only. The APKs are aligned for 16 KB memory pages (Android 15/16).
 
 On first launch accept the terms (license, privacy policy and user agreement), then choose a mail provider, enter your address and an app password — WBS Mail verifies the login and shows your mail in one feed. Hints for Gmail, Yandex, VK Mail and Outlook are built into the setup wizard.
 
