@@ -2127,20 +2127,22 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 /// the window is destroyed and no `msedgewebview2.exe` remains until the user opens it again.
 #[cfg(not(target_os = "android"))]
 fn create_main_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
-    let window = tauri::WebviewWindowBuilder::new(
-        app,
-        "main",
-        tauri::WebviewUrl::App("index.html".into()),
-    )
-    .title("WBS Mail")
-    .inner_size(1380.0, 880.0)
-    .min_inner_size(360.0, 560.0)
-    .center()
-    .decorations(false)
-    .shadow(true)
-    .resizable(true)
-    .transparent(true)
-    .build()?;
+    // The `main` window is declared in `tauri.conf.json` with `"create": false`, so Tauri
+    // does not make it at startup (an `--autostart` launch stays windowless and WebView2-free).
+    // Build it from that exact config on demand: `WebviewWindowBuilder::from_config` applies
+    // every platform default Tauri uses for config-declared windows, including the Windows
+    // `background_color` for transparent windows. A hand-built window misses those defaults:
+    // its WBSGlass backdrop stops being composited and the window looks dark with the accent
+    // edge lines showing through instead of the desktop blur.
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+        .ok_or(tauri::Error::WindowNotFound)?;
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config)?.build()?;
     Ok(window)
 }
 
