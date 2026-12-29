@@ -2,6 +2,18 @@
 
 Подробности об автообновлении — в [docs/UPDATES.md](docs/UPDATES.md). Готовые сборки — в [Releases](https://github.com/woparh/wbs-mail/releases/latest).
 
+## 0.2.3 — 29.12.2026
+
+**Тише в трее: без WebView2 и с фоновым приёмом почты**
+
+- **Окно создаётся только по требованию (`tauri.conf.json`, `tauri.android.conf.json`, `lib.rs`).** В `app.windows` больше нет окна `main`: на Windows при обычном запуске его создаёт `create_main_window` (`WebviewWindowBuilder`, 1380×880, min 360×560, без рамки, прозрачное, как раньше), а при запуске с `--autostart` окно не создаётся вовсе. Для Android добавлен `tauri.android.conf.json` с прежним окном `main` (Tauri мержит платформенный конфиг сам), поэтому интерфейс на телефоне не изменился.
+- **Закрытие в трей без WebView2 (`lib.rs`).** `CloseRequested` окна `main`: при включённом `minimize_to_tray` — `prevent_close()` и `window.destroy()` (процессы WebView2 завершаются полностью), при выключенном — `quitting = true` и `app.exit(0)`. `RunEvent::ExitRequested` с `code = None` отменяется (`api.prevent_exit()`), пока приложение не завершается по-настоящему; `Destroyed` и пересоздание окна сбрасывают `main_ready`. `show_main_window` заново создаёт окно по клику на иконку трея или уведомление и восстанавливает оформление (`apply_windows_glass` по теме и `wbsglass` из `ui-prefs.json`).
+- **Фоновая почта раз в минуту (`lib.rs`, `App.tsx`, `api.ts`).** На Windows работает `background_sync_loop`: сразу после старта и далее каждые 60 секунд после окончания прохода он последовательно синхронизирует все аккаунты, даже когда окна нет; ошибки не всплывают. `sync_lock` (`tokio::sync::Mutex`) не даёт ручной синхронизации и фону идти одновременно: `sync_all` и `spawn_sync` ждут `lock_owned().await`, фон берёт `try_lock`. Поэтому действие, запущенное сразу после синхронизации (отправка, пометка), не теряется, даже если фоновый проход уже начался. Доставка уведомлений сведена в `deliver_arrivals` + `filter_new_arrivals`: `notifications = false` ничего не показывает (но id запоминаются), повторные id не дублируются (`notified_messages`), отправитель и ящик подставляются с запасными значениями. `mail:synced` эмитится и из фона. В интерфейсе `handleArrivals` на Windows сразу выходит (toast показывает только Rust), периодическая синхронизация фронтенда на Windows отключена (на Android осталась, раз в 60 с).
+- **Нативные Windows-уведомления (`windows_toast`, `pending_taps`).** Toast показывается из Rust (WinRT) с иконкой приложения. Клик по нему через `on_activated` вызывает `show_main_window` в основном потоке; событие `mail:notification-tap` складывается в `pending_taps` и отправляется фронтенду после его команды `main_ready` (окно в этот момент могло ещё создаваться), затем фронт открывает нужное письмо.
+- **Зависимости.** В `apps/desktop/src-tauri/Cargo.toml` у tokio включены дополнительные функции `sync, time` (новых зависимостей нет). Юнит-тест `arrival_toasts_respect_notifications_setting_and_dedupe_message_ids` проверяет фильтр и дедупликацию.
+- **Версия 0.2.3:** `versionCode` 2003, `versionName` 0.2.3, запись 0.2.3 в `whatsNew.ts` (заголовок «Тише в трее: без WebView2 и фоновый приём почты»).
+- **Проверки.** `cargo test --lib` — 34 passed; `cargo test --workspace` — ok; `npm run build` — ok; `cargo check --target aarch64-linux-android --lib` — ok. Живые сценарии на реальном профиле Windows (обычный запуск → закрытие в трей, `--autostart`, повторное открытие из трея): в трее один процесс `wbs-mail-desktop.exe` и ноль `msedgewebview2.exe`, простой CPU 0.000 с за 10 с, фоновый проход почты раз в минуту, окно пересоздаётся с сохранённой темой. Подробности и цифры — в `STATUS.md`.
+
 ## 0.2.2 — 29.12.2026
 
 **Компактное нижнее меню и иконки сервисов в меню ящиков**
