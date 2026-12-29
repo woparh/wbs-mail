@@ -204,7 +204,7 @@
   border-radius: 999px;
   background: var(--glass-hi);
   color: var(--text-2);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -230,7 +230,7 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent-2) 22%, transparent);
   color: var(--accent-text);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 650;
   white-space: nowrap;
 }
@@ -570,9 +570,11 @@ html[data-platform="windows"] .connect {
     border-color 0.15s,
     box-shadow 0.15s;
 }
-.provider-card:hover {
-  border-color: color-mix(in srgb, var(--pcolor, var(--accent-1)) 38%, var(--stroke));
-  background: var(--glass-hi);
+@media (hover: hover) {
+  .provider-card:hover {
+    border-color: color-mix(in srgb, var(--pcolor, var(--accent-1)) 38%, var(--stroke));
+    background: var(--glass-hi);
+  }
 }
 .provider-card.active {
   border-color: color-mix(in srgb, var(--pcolor, var(--accent-1)) 62%, transparent);
@@ -616,7 +618,7 @@ html[data-platform="windows"] .connect {
 }
 .provider-domain {
   overflow: hidden;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -700,6 +702,7 @@ html[data-platform="windows"] .connect {
   display: flex;
   align-items: flex-start;
   gap: 7px;
+  scroll-margin-bottom: 10px;
   padding: 8px 11px;
   border: 1px solid color-mix(in srgb, #ff5d6c 34%, transparent);
   border-radius: 11px;
@@ -875,7 +878,7 @@ html[data-platform="windows"] .connect {
   background: var(--glass-low);
 }
 .connect-server-title {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1046,6 +1049,10 @@ html[data-platform="windows"] .connect {
   .connect-head {
     padding: 13px 11px 10px 14px;
   }
+  .connect-head .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
   .connect-body {
     gap: 13px;
     padding: 14px 14px 16px;
@@ -1053,12 +1060,41 @@ html[data-platform="windows"] .connect {
   .connect-foot {
     padding: 10px 14px 13px;
   }
+  .connect-foot .btn {
+    /* With a large system font (font_scale 1.3) «Подключить и синхронизировать» is wider
+       than the footer row: let the label wrap inside the button instead of clipping it. */
+    height: auto;
+    min-height: 40px;
+    padding: 6px 14px;
+    line-height: 1.2;
+    white-space: normal;
+    text-align: center;
+  }
+  .connect-foot .btn > span {
+    min-width: 0;
+  }
+  /* Android with the soft keyboard open: the title bar is the first thing to go, exactly as
+     in landscape. On a 360×640 phone at font_scale 1.3 the header left the body only ~36 px
+     tall; without it the field and the alert have real room. */
+  html[data-platform="android"][data-kb] .connect-backdrop {
+    /* Flush against the keyboard: the 10 px gap let the welcome screen show through. */
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px));
+  }
+  html[data-platform="android"][data-kb] .connect-head {
+    display: none;
+  }
   .connect-row,
   .connect-custom {
     grid-template-columns: 1fr;
   }
   .provider-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .provider-card {
+    /* A nowrap provider name/domain made the grid track grow wider than the phone at 1.3. */
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
   }
   .provider-card.custom {
     grid-column: auto;
@@ -1081,4 +1117,53 @@ html[data-platform="windows"] .connect {
     width: 100%;
     margin-left: 49px;
   }
+}
+
+/* Landscape phone with the keyboard open (e.g. 844×390, IME ≈ 250 px): only ~100–110 px
+   stay visible above the keyboard. Drop the title bar and tighten every vertical token so
+   the label + email input (≈49 px) fit into the body strip (~55 px) next to the footer
+   (~40 px); the body still scrolls and errorRef brings errors into view. */
+@media (max-height: 520px) and (orientation: landscape) {
+  html[data-platform="android"][data-kb] .connect-backdrop {
+    /* Flush against the keyboard: the usual 10 px gap above it let the welcome screen show
+       through between the bottom of the wizard and the top of the keyboard. */
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px));
+  }
+  html[data-platform="android"][data-kb] .connect-head {
+    display: none;
+  }
+  html[data-platform="android"][data-kb] .connect-body {
+    gap: 4px;
+    padding: 3px 14px;
+  }
+  html[data-platform="android"][data-kb] .connect-foot {
+    padding: 4px 14px 5px;
+  }
+  html[data-platform="android"][data-kb] .connect-foot .btn {
+    height: auto;
+    min-height: 30px;
+    padding: 2px 10px;
+    line-height: 1.1;
+  }
+  html[data-platform="android"][data-kb] .connect-field {
+    gap: 2px;
+  }
+  html[data-platform="android"][data-kb] .connect-label {
+    font-size: 11px;
+    line-height: 1.2;
+  }
+  html[data-platform="android"][data-kb] .connect-input {
+    height: 34px;
+  }
+  html[data-platform="android"][data-kb] .connect-section-title {
+    margin-bottom: 5px;
+  }
+}
+/* Android has no backdrop blur: a 6% transparency let the welcome screen ghost through the
+   wizard's provider cards. Use the same solid fill as the «Ещё» sheet. */
+html[data-platform="android"] .connect {
+  background: var(--bg-1);
+}
+html[data-platform="android"][data-theme="light"] .connect {
+  background: var(--bg-1);
 }

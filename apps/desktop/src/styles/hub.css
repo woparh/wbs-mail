@@ -398,13 +398,15 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   cursor: pointer;
   transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease, box-shadow 0.2s ease;
 }
-.hub-root .rail-item:hover {
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--text);
-  transform: translateY(-1px);
-}
-:root[data-theme="light"] .hub-root .rail-item:hover {
-  background: rgba(20, 28, 60, 0.06);
+@media (hover: hover) {
+  .hub-root .rail-item:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--text);
+    transform: translateY(-1px);
+  }
+  :root[data-theme="light"] .hub-root .rail-item:hover {
+    background: rgba(20, 28, 60, 0.06);
+  }
 }
 .hub-root .rail-item.active {
   color: #fff;
@@ -462,8 +464,8 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
 }
 .rail-more-menu {
   position: fixed;
-  left: 8px;
-  right: 8px;
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  right: calc(8px + env(safe-area-inset-right, 0px));
   bottom: calc(78px + env(safe-area-inset-bottom, 0px));
   z-index: 61;
   display: flex;
@@ -513,14 +515,21 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   flex: 0 0 auto;
   color: var(--muted);
 }
-.rail-more-item:hover,
 .rail-more-item:focus-visible {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text);
 }
-:root[data-theme="light"] .rail-more-item:hover,
 :root[data-theme="light"] .rail-more-item:focus-visible {
   background: rgba(20, 28, 60, 0.06);
+}
+@media (hover: hover) {
+  .rail-more-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text);
+  }
+  :root[data-theme="light"] .rail-more-item:hover {
+    background: rgba(20, 28, 60, 0.06);
+  }
 }
 .rail-more-item.active {
   color: #fff;
@@ -575,10 +584,12 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   box-shadow: 0 14px 30px -8px rgb(var(--accent-rgb) / 0.9), var(--inset-hi);
   transition: transform 0.18s ease, filter 0.18s ease, box-shadow 0.18s ease;
 }
-.hub-root .rail-fab:hover {
-  transform: translateY(-2px) scale(1.03);
-  filter: brightness(1.08);
-  box-shadow: 0 18px 36px -8px rgb(var(--accent-rgb) / 1), var(--inset-hi);
+@media (hover: hover) {
+  .hub-root .rail-fab:hover {
+    transform: translateY(-2px) scale(1.03);
+    filter: brightness(1.08);
+    box-shadow: 0 18px 36px -8px rgb(var(--accent-rgb) / 1), var(--inset-hi);
+  }
 }
 .hub-root .rail-fab:active {
   transform: translateY(0) scale(0.97);
@@ -595,7 +606,7 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   border-radius: 999px;
   background: var(--grad);
   color: #fff;
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
   line-height: 1;
   box-shadow: 0 0 0 2px rgba(10, 14, 32, 0.9);
@@ -1224,7 +1235,14 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 16px;
+  /* Opaque sticky cap: scrolling settings no longer show through the search field.
+     No negative side margins: the cap stays inside the glass page frame. */
+  margin: -6px 0 12px;
+  padding: 6px;
+  border-radius: 16px;
+  border: 1px solid var(--stroke);
+  background: var(--glass-strong);
+  backdrop-filter: blur(18px) saturate(150%);
 }
 .hub-root .set-search .field {
   flex: 1;
@@ -1513,6 +1531,8 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   align-items: center;
   gap: 11px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: 11px 12px;
   border-radius: 15px;
   border: 1px solid var(--border);
@@ -1525,11 +1545,13 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
 :root[data-theme="light"] .hub-root .hub-doc {
   background: rgba(255, 255, 255, 0.5);
 }
-.hub-root .hub-doc:hover {
-  transform: translateY(-1px);
-  border-color: rgb(var(--accent-rgb) / 0.45);
-  background: rgb(var(--accent-rgb) / 0.08);
-  box-shadow: 0 10px 24px -16px rgb(var(--accent-rgb) / 0.6);
+@media (hover: hover) {
+  .hub-root .hub-doc:hover {
+    transform: translateY(-1px);
+    border-color: rgb(var(--accent-rgb) / 0.45);
+    background: rgb(var(--accent-rgb) / 0.08);
+    box-shadow: 0 10px 24px -16px rgb(var(--accent-rgb) / 0.6);
+  }
 }
 .hub-root .hub-doc > svg {
   flex: none;
@@ -1557,9 +1579,10 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   font-size: 12.8px;
   font-weight: 650;
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* At font_scale 1.3 «Политика конфиденциальности» no longer fits one line inside a 360 px
+     phone: wrap the title instead of cutting it without an ellipsis. */
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 .hub-root .hub-doc-txt small {
   font-size: 11px;
@@ -2008,9 +2031,12 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   gap: 5px;
   max-width: 100%;
   min-width: 0;
-  margin: 0;
-  padding: 0;
+  /* 44px touch target without moving or narrowing the title (vertical padding only). */
+  min-height: 44px;
+  margin: -10px 0;
+  padding: 10px 0;
   border: 0;
+  border-radius: 10px;
   background: transparent;
   color: var(--text);
   font-family: var(--font-display);
@@ -2050,12 +2076,15 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   left: -8px;
   z-index: 70;
   width: 252px;
+  max-height: calc(100dvh - 96px - env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 6px;
   border-radius: 16px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--panel-grad), var(--bg-1);
   border: 1px solid var(--stroke-2);
   box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
@@ -2072,7 +2101,8 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: 40px;
+  height: 44px;
+  flex: 0 0 auto;
   padding: 0 10px;
   border: 0;
   border-radius: 11px;
@@ -2205,34 +2235,42 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   :root[data-theme="light"] .hub-root .rail-sep {
     background: linear-gradient(180deg, transparent, rgba(20, 28, 60, 0.16), transparent);
   }
+  /* 44px dock targets: comfortable thumb hits instead of 38px icons. */
   .hub-root .rail-item {
-    width: 38px;
-    height: 38px;
-    border-radius: 12px;
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
   }
   .hub-root .rail-item.active::before {
     display: none;
   }
   .hub-root .rail-fab {
-    width: 42px;
-    height: 42px;
+    width: 46px;
+    height: 46px;
     margin-left: 2px;
-    border-radius: 14px;
+    border-radius: 15px;
   }
   .hub-root .rail [data-tip]::after {
     display: none;
   }
 }
-@media (max-width: 780px) {
+/* Phone portrait and short landscape (the dock already replaces the side rail there). */
+@media (max-width: 780px), (max-height: 520px) and (orientation: landscape) {
   .hub-body {
     padding: 8px 8px 0;
     gap: 0;
   }
   .hub-root .content {
-    padding: 8px 4px 86px;
+    /* No top padding: the page already starts with its own .page-head padding, and the
+       sticky settings search (top: 0) must cover the content right up to the scrollport
+       edge — those 8 px used to show a strip of scrolling cards above the search cap. */
+    padding: 0 4px 86px;
   }
   .hub-root .content--mail {
     padding: 6px 2px 74px;
+    /* .center/.mail-page keep their own scroll; the mail page must not clip the folder
+       popover in a short landscape window */
+    overflow: visible;
   }
   .hub-root .gh-star {
     margin: 2px 2px 10px;
@@ -2253,9 +2291,17 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   .hub-root .workspace > .reader {
     grid-area: list;
   }
+  /* The folder popover lives inside .center (a .panel, which clips by default). On phones
+     let it escape the panel and compete with the fixed dock (z 60) directly — its own
+     z-index 70 then keeps every folder reachable in a short landscape window. */
+  .hub-root .workspace > .center {
+    z-index: auto;
+    overflow: visible;
+  }
   .hub-root .workspace > .welcome {
     grid-row: 1;
     grid-column: 1;
+    justify-content: safe center;
     padding: 24px 16px 84px;
   }
   .hub-root .center {
@@ -2271,7 +2317,20 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
     display: flex;
   }
   .hub-root .page-head {
-    margin: 2px 4px 16px;
+    /* padding, not margin: a top margin collapsed out of .page and the H1 «Настройки»
+       still touched the page frame. */
+    margin: 0 4px 16px;
+    padding-top: 10px;
+  }
+  .hub-root .btn.sm {
+    /* «Политика конфиденциальности» at font_scale 1.3 is wider than a 360 px phone: allow
+       the label to wrap inside the button instead of running off the screen. */
+    height: auto;
+    min-height: 38px;
+    padding: 6px 13px;
+    line-height: 1.2;
+    white-space: normal;
+    text-align: center;
   }
   .hub-root .page-head h1 {
     font-size: 28px;
@@ -2308,7 +2367,7 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
     padding: 14px 15px;
   }
   .hub-root .hub-docs {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .hub-root .set-group-body {
     padding: 4px 13px 14px;
@@ -2376,19 +2435,10 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   }
 }
 @media (max-width: 390px) {
+  /* Narrow phones: keep the 44px targets, only trim the dock paddings. */
   .hub-root .rail {
     padding: 5px 6px;
     gap: 2px;
-  }
-  .hub-root .rail-item {
-    width: 33px;
-    height: 34px;
-    border-radius: 10px;
-  }
-  .hub-root .rail-fab {
-    width: 38px;
-    height: 38px;
-    margin-left: 0;
   }
   .hub-root .rail-sep {
     margin: 0;
@@ -2396,18 +2446,21 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .hub-root .content {
-    padding-bottom: 76px;
+    padding-bottom: 78px;
   }
   .hub-root .content--mail {
-    padding-bottom: 68px;
+    padding-bottom: 72px;
   }
   .hub-root .rail {
     padding: 4px 6px;
   }
-  /* Short landscape screens: the sheet sits right above the dock and fits all six items. */
+  /* Short landscape screens: the sheet sits right above the dock; when the height is tight it
+     scrolls instead of pushing its first item under the status bar. */
   .rail-more-menu {
     bottom: calc(68px + env(safe-area-inset-bottom, 0px));
-    max-height: calc(100vh - 80px);
+    max-height: calc(
+      100dvh - 80px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+    );
   }
 }
 
@@ -2435,6 +2488,23 @@ html[data-platform="android"] .hub-root .workspace {
 }
 html[data-platform="android"] .hub-root .content {
   padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  /* Android WebView: hide the 14px styled scrollbar. It reserved a gutter only on pages
+     that scroll, so the settings page, tab rail and search jumped ~14px left/right when
+     switching between long and short tabs. Touch scrolling has no visible bar anyway. */
+  scrollbar-width: none;
+}
+html[data-platform="android"] .hub-root .content::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+/* Android has no backdrop blur here: the «Ещё» sheet needs a solid fill, otherwise
+   the page text ghosts through the menu items. */
+html[data-platform="android"] .rail-more-menu {
+  background: var(--bg-1);
+}
+html[data-platform="android"][data-theme="light"] .rail-more-menu {
+  background: var(--bg-1);
 }
 html[data-platform="android"] .hub-root .content--mail {
   padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
@@ -2445,6 +2515,12 @@ html[data-platform="android"] .hub-root .rail-fab {
 html[data-platform="android"] .hub-root .rail {
   left: calc(8px + env(safe-area-inset-left, 0px));
   right: calc(8px + env(safe-area-inset-right, 0px));
+}
+/* Android has no backdrop blur: the sticky settings search needs a solid cap so the
+   scrolled settings text never mixes with the field. */
+html[data-platform="android"] .hub-root .set-search {
+  background: var(--bg-1);
+  border-color: transparent;
 }
 
 /* Android performance: mobile WebView cannot afford live backdrop blur under every

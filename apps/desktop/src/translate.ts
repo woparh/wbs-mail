@@ -8,28 +8,30 @@ export const TRANSLATE_PROVIDERS: Array<{
   needsKey: boolean;
   needsFolder?: boolean;
 }> = [
+  // «label» is what the native <select> shows: keep it short enough to fit the field on a
+  // 360 px phone (the old «Google Перевод — бесплатно, без ключа» was clipped mid-word).
   {
     id: "google_free",
-    label: "Google Перевод — бесплатно, без ключа",
+    label: "Google Перевод (бесплатно)",
     short: "Google (бесплатно)",
     needsKey: false,
   },
   {
     id: "google_cloud",
-    label: "Google Cloud Translation — свой ключ",
+    label: "Google Cloud (свой ключ)",
     short: "Google Cloud (свой ключ)",
     needsKey: true,
   },
   {
     id: "yandex_cloud",
-    label: "Yandex Cloud Translate — свой ключ и каталог",
+    label: "Yandex Cloud (свой ключ)",
     short: "Yandex Cloud (свой ключ)",
     needsKey: true,
     needsFolder: true,
   },
   {
     id: "deepl",
-    label: "DeepL — свой ключ",
+    label: "DeepL (свой ключ)",
     short: "DeepL (свой ключ)",
     needsKey: true,
   },

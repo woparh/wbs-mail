@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   LEGAL_DOCS,
   LEGAL_ORDER,
@@ -29,7 +30,13 @@ export function LegalDialog({ docId, logo = DEFAULT_LOGO, onClose }: LegalDialog
   const [activeId, setActiveId] = useState<LegalDocId>(docId);
   const doc = LEGAL_DOCS[activeId];
   const closeRef = useRef<HTMLButtonElement>(null);
+  const activeTabRef = useRef<HTMLButtonElement>(null);
   const activeIndex = Math.max(0, LEGAL_ORDER.indexOf(activeId));
+
+  // On a phone the document rail is a horizontal scroller: keep the active tab visible.
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [activeId]);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -48,7 +55,10 @@ export function LegalDialog({ docId, logo = DEFAULT_LOGO, onClose }: LegalDialog
     };
   }, [onClose]);
 
-  return (
+  // Portaled to <body>: the page behind is animated with a filled transform, which would
+  // otherwise become the containing block for position:fixed and shrink the overlay to the
+  // page card (12,70…985) instead of covering the whole viewport above the dock.
+  return createPortal(
     <div className="ob-shell legal-overlay">
       <div className="ob-glow g1" aria-hidden="true" />
       <div className="ob-glow g2" aria-hidden="true" />
@@ -82,6 +92,7 @@ export function LegalDialog({ docId, logo = DEFAULT_LOGO, onClose }: LegalDialog
             return (
               <button
                 key={id}
+                ref={active ? activeTabRef : undefined}
                 type="button"
                 className={`ob-rail-item ${active ? "active" : ""}`}
                 onClick={() => setActiveId(id)}
@@ -129,6 +140,7 @@ export function LegalDialog({ docId, logo = DEFAULT_LOGO, onClose }: LegalDialog
           </footer>
         </main>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

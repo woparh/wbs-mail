@@ -66,7 +66,8 @@ export function TranslateSettings({
     setFolderInput(folderId);
   }, [folderId]);
 
-  // Warning dialog for turning auto-translation on: focus «Отмена» and close on Escape.
+  // Warning dialog for turning auto-translation on: focus «Отмена» and close on Escape
+  // or Android system back.
   useEffect(() => {
     if (!confirmAuto) return;
     setDontWarn(false);
@@ -74,8 +75,16 @@ export function TranslateSettings({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setConfirmAuto(false);
     };
+    const onBack = (event: Event) => {
+      event.preventDefault();
+      setConfirmAuto(false);
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("wbs:back", onBack);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("wbs:back", onBack);
+    };
   }, [confirmAuto]);
 
   const saveKey = async () => {

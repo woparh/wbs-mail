@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, errorText } from "../api";
 import { formatRelative, plural, providerLabel } from "../format";
 import { Icon, LogoMark, type IconName } from "../icons";
@@ -135,6 +135,15 @@ export function Settings({
 }: SettingsProps) {
   const [legalDoc, setLegalDoc] = useState<LegalDocId | null>(null);
   const [query, setQuery] = useState("");
+  const activeTabRef = useRef<HTMLButtonElement>(null);
+
+  // On phones the section rail is a horizontal scroller. When «Настройки» opens on a section
+  // remembered from the previous visit (e.g. «Документы»), pull its tab into view so the
+  // active section is never hidden past the right edge.
+  useEffect(() => {
+    if (query) return;
+    activeTabRef.current?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }, [section, query]);
   const [autostart, setAutostart] = useState<{
     supported: boolean;
     enabled: boolean;
@@ -249,6 +258,7 @@ export function Settings({
             return (
               <button
                 key={item.id}
+                ref={active ? activeTabRef : undefined}
                 type="button"
                 className={`set-nav-item${active ? " active" : ""}`}
                 disabled={!!q}
@@ -274,7 +284,7 @@ export function Settings({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Поиск по настройкам — например, «тема», «уведомления», «ящик»"
+              placeholder="Поиск по настройкам"
               aria-label="Поиск по настройкам"
               spellCheck={false}
             />

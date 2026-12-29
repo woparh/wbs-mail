@@ -59,7 +59,7 @@ import { WhatsNew } from "./components/WhatsNew";
 import { AfterUpdateDialog, UpdateDialog } from "./components/UpdateDialogs";
 import { Acceptance, LEGAL_ACCEPTED_KEY } from "./components/Acceptance";
 import { Icon, LogoMark } from "./icons";
-import { plural, providerLabel } from "./format";
+import { plural, providerLabel, roleLabel } from "./format";
 import { LEGAL_VERSION } from "./legal";
 import { normalizeTranslateProvider } from "./translate";
 
@@ -184,6 +184,7 @@ export default function App() {
   const [attaching, setAttaching] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [tab, setTab] = useState<HubTab>("mail");
+  const contentRef = useRef<HTMLElement>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("appearance");
   const [connectOpen, setConnectOpen] = useState(false);
   // Like WBS Kit, the documents are accepted once on first launch and are never re-asked after an
@@ -566,9 +567,21 @@ export default function App() {
     if (!isAndroid) return;
     const root = document.documentElement;
     return onAndroidKeyboardInset((cssPixels) => {
-      root.style.setProperty("--keyboard-inset", `${Math.max(0, Math.round(cssPixels))}px`);
+      const px = Math.max(0, Math.round(cssPixels));
+      root.style.setProperty("--keyboard-inset", `${px}px`);
+      // CSS has no conditionals on variable values: expose "keyboard is open" as an attribute
+      // so the connect wizard can switch to its compact layout in a short landscape strip.
+      if (px > 0) root.setAttribute("data-kb", "1");
+      else root.removeAttribute("data-kb");
     });
   }, []);
+
+  // Every hub tab («Настройки», «О программе», «Что нового») starts at the top: the shared
+  // .content scroller kept the previous page's offset, so «Что нового» could open in the
+  // middle of last release's list.
+  useEffect(() => {
+    contentRef.current?.scrollTo({ top: 0 });
+  }, [tab]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
@@ -1890,7 +1903,10 @@ export default function App() {
           overlayOpen={overlayOpen}
         />
 
-        <main className={`content${tab === "mail" ? " content--mail" : ""}`}>
+        <main
+          ref={contentRef}
+          className={`content${tab === "mail" ? " content--mail" : ""}`}
+        >
           {tab === "mail" && (
             <div className="mail-page">
               {updateInfo?.available && (
@@ -1995,11 +2011,14 @@ export default function App() {
                     )}
                   </>
                 ) : (
+                  // Empty profile: «Отправленные», «Архив» and the other folders from «Ещё»
+                  // show their own empty state instead of the inbox welcome.
                   <Welcome
                     logo={logo}
                     supported={boot.real_accounts_supported}
                     supportNote={boot.real_accounts_note}
                     onConnect={openConnect}
+                    folder={role !== "inbox" ? roleLabel(role) : null}
                   />
                 )}
               </div>

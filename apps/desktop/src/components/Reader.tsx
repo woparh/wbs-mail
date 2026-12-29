@@ -175,15 +175,24 @@ export function Reader({
     void runTranslate();
   }, [detail, translateAuto, translateWarned, runTranslate]);
 
-  // Warning dialog: focus «Отмена» and close on Escape.
+  // Warning dialog: focus «Отмена» and close on Escape or Android system back
+  // (otherwise Back would close the letter underneath the open dialog).
   useEffect(() => {
     if (!trWarnOpen) return;
     warnCancelRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setTrWarnOpen(false);
     };
+    const onBack = (event: Event) => {
+      event.preventDefault();
+      setTrWarnOpen(false);
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("wbs:back", onBack);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("wbs:back", onBack);
+    };
   }, [trWarnOpen]);
 
   if (loading && !detail) {

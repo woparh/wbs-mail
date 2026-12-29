@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FocusEvent as ReactFocusEvent,
   type FormEvent,
 } from "react";
 import { api, errorText } from "../api";
@@ -158,8 +159,10 @@ export function ConnectWizard({
   const [reopenError, setReopenError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ConnectOutcome | null>(null);
 
+  const bodyRef = useRef<HTMLDivElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const onConnectedRef = useRef(onConnected);
   onConnectedRef.current = onConnected;
 
@@ -215,12 +218,16 @@ export function ConnectWizard({
   }, [authMode, availableAuthModes, preset]);
 
   useEffect(() => {
+    // Android: focusing the field on open pops the soft keyboard over the wizard while the
+    // user is still reading the provider grid — only focus after an explicit tap.
+    if (isAndroid) return;
     if (step !== "provider" || !presets) return;
     const timer = window.setTimeout(() => emailRef.current?.focus(), 50);
     return () => window.clearTimeout(timer);
   }, [presets, step]);
 
   useEffect(() => {
+    if (isAndroid) return;
     if (step !== "auth") return;
     const timer = window.setTimeout(() => {
       if (authMode === "app_password") {
@@ -229,6 +236,83 @@ export function ConnectWizard({
     }, 50);
     return () => window.clearTimeout(timer);
   }, [authMode, step]);
+
+  // The alert renders at the bottom of the scrollable wizard body; on a phone the sticky
+  // footer used to hide it completely. Scroll the alert into view whenever it appears. On
+  // Android the keyboard inset can arrive ~1.4 s after the tap and shrink the body again, so
+  // repeat the reveal after it has settled (60 ms alone left the alert below the fold).
+  useEffect(() => {
+    if (!error && !reopenError) return;
+    const timers = [60, 350, 900, 1600].map((delay) =>
+      window.setTimeout(() => {
+        errorRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }, delay),
+    );
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [error, reopenError, step]);
+
+  // A new step starts at the top of the wizard body: otherwise the previous scroll position
+  // (or the browser scrolling to a control that just got focus) left the account summary and
+  // the «Изменить» button under the sticky header.
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [step]);
+
+  // Android: the soft keyboard overlays the WebView and the wizard only shrinks when the IME
+  // inset arrives; WebView does not scroll the tapped field into the now-smaller body on its
+  // own, so the email/password field stayed under the footer until the first typed character
+  // (and in a short landscape strip it was not visible at all). Scroll the whole .connect-field
+  // (label + input) to the middle of the body. These timers give an instant reaction when the
+  // IME is quick; the observer below covers slow keyboards where the inset arrives >1 s later
+  // (observed on 412×915).
+  const revealFocusedField = (event: ReactFocusEvent<HTMLDivElement>) => {
+    if (!isAndroid) return;
+    const target = event.target as HTMLElement | null;
+    if (!target || !/^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
+    const field = (target.closest(".connect-field") as HTMLElement | null) ?? target;
+    for (const delay of [260, 650]) {
+      window.setTimeout(() => {
+        if (document.activeElement === target) {
+          field.scrollIntoView({ block: "center", inline: "nearest", behavior: "auto" });
+        }
+      }, delay);
+    }
+  };
+
+  // React to the keyboard actually opening/closing (the root gets data-kb when the IME inset
+  // becomes non-zero): reveal the focused field, and on close return the body to the top so
+  // the step summary and «Изменить» are not left scrolled under the header.
+  useEffect(() => {
+    if (!isAndroid) return;
+    const root = document.documentElement;
+    let wasOpen = root.hasAttribute("data-kb");
+    const observer = new MutationObserver(() => {
+      const open = root.hasAttribute("data-kb");
+      if (open === wasOpen) return;
+      wasOpen = open;
+      if (open) {
+        const reveal = () => {
+          // An alert is the most important thing on screen: if the keyboard opened while an
+          // error is shown, reveal the alert rather than the field.
+          if (errorRef.current && bodyRef.current?.contains(errorRef.current)) {
+            errorRef.current.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
+            return;
+          }
+          const active = document.activeElement as HTMLElement | null;
+          if (!active || !bodyRef.current?.contains(active)) return;
+          if (!/^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) return;
+          const field = (active.closest(".connect-field") as HTMLElement | null) ?? active;
+          field.scrollIntoView({ block: "center", inline: "nearest", behavior: "auto" });
+        };
+        requestAnimationFrame(reveal);
+        window.setTimeout(reveal, 180);
+      } else {
+        bodyRef.current?.scrollTo({ top: 0 });
+      }
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ["data-kb"] });
+    return () => observer.disconnect();
+  }, []);
 
   const chooseProvider = useCallback(
     (kind: ProviderKind) => {
@@ -240,7 +324,14 @@ export function ConnectWizard({
       if (next && !next.auth_modes.includes(authMode)) {
         setAuthMode(preferredAuthMode(next));
       }
-      emailRef.current?.focus();
+      // Android: a programmatic focus pops the soft keyboard while the email field may still
+      // be below the visible part of the scrolling body (it ended up under the footer).
+      // Bring the field into view instead; the keyboard opens only when the user taps it.
+      if (isAndroid) {
+        emailRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      } else {
+        emailRef.current?.focus();
+      }
     },
     [authMode, busy, presets, provider],
   );
@@ -310,7 +401,9 @@ export function ConnectWizard({
     const pass = normalizeAppPassword(password, provider);
     if (!pass) {
       setError(provider === "custom" ? "Введите пароль от почты." : "Введите пароль приложения.");
-      passwordRef.current?.focus();
+      // Android: focusing here popped the soft keyboard over the wizard and the alert ended up
+      // far below the shrunken body. The error effect scrolls the alert into view instead.
+      if (!isAndroid) passwordRef.current?.focus();
       return;
     }
     let custom: CustomServerInput | null = null;
@@ -496,6 +589,13 @@ export function ConnectWizard({
     };
     const onBack = (event: Event) => {
       event.preventDefault();
+      // Android system Back mirrors the in-wizard «Назад» on step 2: go back to the provider
+      // step with the entered address kept, and close the wizard only from step 1.
+      if (step === "auth" && !busy) {
+        setError(null);
+        setStep("provider");
+        return;
+      }
       requestClose();
     };
     window.addEventListener("keydown", onKey);
@@ -504,7 +604,7 @@ export function ConnectWizard({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("wbs:back", onBack);
     };
-  }, [requestClose]);
+  }, [busy, requestClose, step]);
 
   const subtitle =
     step === "provider"
@@ -558,7 +658,7 @@ export function ConnectWizard({
           </button>
         </div>
 
-        <div className="connect-body">
+        <div className="connect-body" ref={bodyRef} onFocusCapture={revealFocusedField}>
           {!supported ? (
             <div className="connect-unavailable">
               <span className="connect-wait-orb">
@@ -671,7 +771,7 @@ export function ConnectWizard({
                   </div>
                 )}
                 {error && (
-                  <div className="connect-error" role="alert">
+                  <div ref={errorRef} className="connect-error" role="alert">
                     <Icon name="alert" size={15} />
                     <span>{error}</span>
                   </div>
@@ -908,7 +1008,7 @@ export function ConnectWizard({
                 )}
 
                 {error && (
-                  <div className="connect-error" role="alert">
+                  <div ref={errorRef} className="connect-error" role="alert">
                     <Icon name="alert" size={15} />
                     <span>{error}</span>
                   </div>
@@ -934,7 +1034,7 @@ export function ConnectWizard({
                 </div>
               )}
               {reopenError && (
-                <div className="connect-error" role="alert">
+                <div ref={errorRef} className="connect-error" role="alert">
                   <Icon name="alert" size={15} />
                   <span>{reopenError}</span>
                 </div>

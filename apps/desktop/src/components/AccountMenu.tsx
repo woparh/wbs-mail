@@ -37,7 +37,8 @@ export function AccountMenu({
       ? (accounts.find((item) => item.account.id === accountFilter) ?? null)
       : null;
 
-  // Close the mailbox menu on outside click or Escape; close it if the selected mailbox is gone.
+  // Close the mailbox menu on outside click, Escape or Android system back;
+  // close it if the selected mailbox is gone.
   useEffect(() => {
     if (!menuOpen) return;
     const onPointerDown = (event: PointerEvent) => {
@@ -46,11 +47,17 @@ export function AccountMenu({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setMenuOpen(false);
     };
+    const onBack = (event: Event) => {
+      event.preventDefault();
+      setMenuOpen(false);
+    };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKey);
+    window.addEventListener("wbs:back", onBack);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("wbs:back", onBack);
     };
   }, [menuOpen]);
 

@@ -606,17 +606,41 @@
   .rail-btn.active::before {
     display: none;
   }
-  /* Long folder titles (e.g. «Отправленные») shrink with an ellipsis instead of sliding
-     under the reply / «Цепочки» buttons on a narrow phone screen. */
+  /* Reader bar: the six letter actions (260px) used to squeeze the folder chip to ~30px and
+     the account to zero on a 360–412px phone. Keep the title row readable: when both don't
+     fit on one line, the actions wrap onto a second row instead of crushing the chip. */
+  .reader-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
   .reader-bar-left {
     flex: 1 1 auto;
+    min-width: 0;
   }
   .folder-chip {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
     min-width: 0;
+    max-width: 150px;
   }
   .folder-chip-name {
     min-width: 0;
+  }
+  .reader-account {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .reader-actions {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .reader-actions .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+  .reader-back {
+    width: 40px;
+    height: 40px;
   }
   .center {
     display: flex;
@@ -701,10 +725,13 @@
     left: -8px;
     z-index: 70;
     width: 252px;
+    max-height: calc(100dvh - 96px - env(safe-area-inset-bottom, 0px));
     gap: 2px;
     padding: 6px;
     border-radius: 16px;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: var(--panel-grad), var(--bg-1);
     border-color: var(--stroke-2);
     box-shadow: 0 24px 56px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16);
@@ -715,7 +742,8 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    height: 40px;
+    height: 44px;
+    flex: 0 0 auto;
     padding: 0 10px;
     border: 0;
     border-radius: 11px;
@@ -959,6 +987,12 @@ html[data-platform="android"] .compose-foot {
 }
 .tr-warn {
   width: min(440px, 100%);
+  max-height: calc(
+    100dvh - 20px - env(safe-area-inset-top, 0px) -
+      max(env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px))
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 18px 20px 16px;
   border-radius: 20px;
   background: var(--panel-grad), var(--glass-strong);

@@ -77,6 +77,9 @@ function bindFreeze(): void {
  */
 export function applyWbsGlass(raw: unknown): WbsGlassPrefs {
   const wg = normalizeWbsGlass(raw);
+  // Android has no WBSGlass controls (and no backdrop blur): a pref synced from Windows
+  // must never switch the phone to the translucent desktop glass mode.
+  if (document.documentElement.dataset.platform === "android") wg.on = false;
   const body = document.body;
   if (!body) return wg;
   body.dataset.wbsglass = wg.on ? "on" : "off";
