@@ -1,0 +1,19 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "WBS Mail",
+        "width": 1380,
+        "height": 880,
+        "minWidth": 360,
+        "minHeight": 560,
+        "center": true,
+        "decorations": false,
+        "shadow": true,
+        "resizable": true,
+        "transparent": true
+      }
+    ]
+  }
+}

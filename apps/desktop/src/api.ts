@@ -93,6 +93,9 @@ export const api = {
   /** Whether the close button hides the window to the system tray (desktop only). */
   setTrayBehavior: (enabled: boolean) => invoke<void>("set_tray_behavior", { enabled }),
 
+  /** Tells Rust the main web view registered its listeners; releases queued toast taps. */
+  mainReady: () => invoke<void>("main_ready"),
+
   /** Opens the Windows system notification settings page. */
   openNotificationSettings: () => invoke<void>("open_notification_settings"),
 

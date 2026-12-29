@@ -23,7 +23,7 @@ base64 = "0.22"
 # Remote pictures in HTML letters are fetched by the native side (rustls, no OS HTTP stack).
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 # DNS resolution for the public-address check before a picture is fetched (same version as the crates).
-tokio = { version = "1", default-features = false, features = ["net"] }
+tokio = { version = "1", default-features = false, features = ["net", "sync", "time"] }
 wbs-mail-domain = { path = "../../../crates/mail-domain" }
 wbs-mail-store = { path = "../../../crates/mail-store" }
 # The demo engine keeps secrets in memory; real accounts (Windows) enable the OS keychain below.

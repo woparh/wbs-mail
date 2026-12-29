@@ -10,21 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "WBS Mail",
-        "width": 1380,
-        "height": 880,
-        "minWidth": 360,
-        "minHeight": 560,
-        "center": true,
-        "decorations": false,
-        "shadow": true,
-        "resizable": true,
-        "transparent": true
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420 http://localhost:1420 https://api.github.com; frame-src 'self' blob: data:"
     }

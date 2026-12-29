@@ -6,7 +6,7 @@
 //! removing the last mailbox simply returns to that welcome screen. Other platforms without a
 //! secret store show the platform note instead of fictional mail.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -34,8 +34,8 @@ use wbs_mail_store::{OutboxItem, Store};
 #[cfg(test)]
 use wbs_mail_sync::MockBackend;
 use wbs_mail_sync::{
-    build_account, build_custom_account, Engine, FlushOutboxReport, ImapBackend, SyncError,
-    SyncReport,
+    build_account, build_custom_account, ArrivalNotice, Engine, FlushOutboxReport, ImapBackend,
+    SyncError, SyncReport,
 };
 
 /// Throwaway database used by builds before 0.1.1. It is removed on startup now that the app
@@ -159,6 +159,16 @@ pub struct AppState {
     minimize_to_tray: AtomicBool,
     /// Set by «Выйти» in the tray menu so the close handler lets the app terminate.
     quitting: AtomicBool,
+    /// Serializes manual and background synchronization so two passes never hit the same
+    /// store and mailboxes at once.
+    sync_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Mailbox message ids already considered for a new-mail toast (shared by manual and
+    /// background passes so one letter never produces two notifications).
+    notified_messages: Mutex<HashSet<i64>>,
+    /// Toast taps waiting for the web view to finish loading its listener.
+    pending_taps: Mutex<VecDeque<NotificationTapEvent>>,
+    /// True after the main web view registered its listeners; reset when the window is recreated.
+    main_ready: AtomicBool,
     #[cfg(windows)]
     pending_update: Mutex<Option<PendingUpdate>>,
     #[cfg(target_os = "android")]
@@ -308,10 +318,12 @@ mod windows_toast {
     //! installed, so WBS Mail talks to WinRT directly and registers its own AppUserModelID under
     //! HKCU: the toast header then reads «WBS Mail» and the branded postmark icon is shown.
 
-    use super::{err_string, AppHandle, Emitter, IncomingToastPayload, NotificationTapEvent};
+    use super::{
+        err_string, queue_notification_tap, show_main_window, AppHandle, IncomingToastPayload,
+        NotificationTapEvent,
+    };
     use std::path::{Path, PathBuf};
     use std::time::Duration as StdDuration;
-    use tauri::Manager;
     use tauri_winrt_notification::{Duration as ToastDuration, IconCrop, Sound, Toast};
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
@@ -428,20 +440,31 @@ mod windows_toast {
                             if let (Some(id), Some(mailbox)) = (parts.next(), parts.next()) {
                                 if let Ok(message_id) = id.parse::<i64>() {
                                     if message_id > 0 {
-                                        if let Some(window) =
-                                            activation_app.get_webview_window("main")
+                                        let tap = NotificationTapEvent {
+                                            message_id,
+                                            mailbox_id: mailbox.to_string(),
+                                        };
+                                        // Toast activation arrives on a WinRT thread: create or
+                                        // focus the window on the event-loop thread. When the
+                                        // window was just created the tap is queued in AppState
+                                        // and emitted once the fresh web view reports `main_ready`.
+                                        let opener = activation_app.clone();
+                                        if activation_app
+                                            .run_on_main_thread(move || {
+                                                show_main_window(&opener);
+                                                queue_notification_tap(&opener, tap);
+                                            })
+                                            .is_err()
                                         {
-                                            let _ = window.unminimize();
-                                            let _ = window.show();
-                                            let _ = window.set_focus();
+                                            show_main_window(&activation_app);
+                                            queue_notification_tap(
+                                                &activation_app,
+                                                NotificationTapEvent {
+                                                    message_id,
+                                                    mailbox_id: mailbox.to_string(),
+                                                },
+                                            );
                                         }
-                                        let _ = activation_app.emit(
-                                            "mail:notification-tap",
-                                            NotificationTapEvent {
-                                                message_id,
-                                                mailbox_id: mailbox.to_string(),
-                                            },
-                                        );
                                     }
                                 }
                             }
@@ -479,6 +502,168 @@ fn notify_incoming_mail(app: AppHandle, payload: IncomingToastPayload) -> Result
         let _ = (&app, &payload);
         Err("системные уведомления рабочего стола пока поддерживаются только в Windows".into())
     }
+}
+
+/// Whether system notifications about new mail are enabled in `ui-prefs.json` (default on).
+#[cfg(windows)]
+fn notifications_enabled(app: &AppHandle) -> bool {
+    app.path()
+        .app_data_dir()
+        .map(|dir| {
+            read_ui_prefs(&dir.join(UI_PREFS_FILE))
+                .migrated()
+                .notifications
+                .unwrap_or(true)
+        })
+        .unwrap_or(true)
+}
+
+/// Turns freshly arrived letters into toast payloads: one toast per message id ever seen, none
+/// when notifications are switched off in Settings. Remembering ids even while notifications are
+/// off keeps a whole backlog from popping up when they are enabled again.
+#[cfg(any(windows, test))]
+fn filter_new_arrivals(
+    arrivals: &[ArrivalNotice],
+    enabled: bool,
+    seen: &mut HashSet<i64>,
+) -> Vec<IncomingToastPayload> {
+    let mut payloads = Vec::new();
+    for notice in arrivals {
+        if notice.message_id <= 0 || !seen.insert(notice.message_id) {
+            continue;
+        }
+        if !enabled {
+            continue;
+        }
+        let from_name = notice.from_name.trim();
+        let from_email = notice.from_email.trim();
+        let sender = if !from_name.is_empty() {
+            from_name.to_string()
+        } else if !from_email.is_empty() {
+            from_email.to_string()
+        } else {
+            "Новый отправитель".to_string()
+        };
+        let account_name = notice.account_name.trim();
+        let account_email = notice.account_email.trim();
+        let mailbox = if !account_name.is_empty() {
+            account_name.to_string()
+        } else if !account_email.is_empty() {
+            account_email.to_string()
+        } else {
+            "Почта".to_string()
+        };
+        let subject = notice.subject.trim();
+        payloads.push(IncomingToastPayload {
+            message_id: notice.message_id,
+            mailbox_id: notice.mailbox_id.clone(),
+            sender,
+            subject: if subject.is_empty() {
+                "Без темы".to_string()
+            } else {
+                subject.to_string()
+            },
+            snippet: notice.snippet.clone(),
+            mailbox,
+            has_attachments: notice.has_attachments,
+        });
+    }
+    payloads
+}
+
+/// Single native notification path for every sync (background pass, manual `sync_all`, and
+/// post-action `spawn_sync`): dedupes by message id in `AppState` and shows Windows toasts.
+fn deliver_arrivals(app: &AppHandle, arrivals: &[ArrivalNotice]) {
+    #[cfg(windows)]
+    {
+        if arrivals.is_empty() {
+            return;
+        }
+        let enabled = notifications_enabled(app);
+        let state = app.state::<AppState>();
+        let payloads = {
+            let mut seen = state
+                .notified_messages
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            filter_new_arrivals(arrivals, enabled, &mut seen)
+        };
+        if payloads.is_empty() {
+            return;
+        }
+        let Ok(dir) = app.path().app_data_dir() else {
+            return;
+        };
+        let Ok(icon) = windows_toast::ensure_identity(&dir, None) else {
+            return;
+        };
+        for payload in payloads {
+            if let Err(error) = windows_toast::show(app, &icon, &payload) {
+                eprintln!("WBS Mail: не удалось показать уведомление: {error}");
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (app, arrivals);
+}
+
+/// Remembers a toast tap and emits it right away if the main web view is already listening.
+#[cfg(windows)]
+fn queue_notification_tap(app: &AppHandle, tap: NotificationTapEvent) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    {
+        let mut pending = state
+            .pending_taps
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if pending.len() < 16 {
+            pending.push_back(tap);
+        }
+    }
+    flush_pending_taps(app);
+}
+
+/// Emits queued toast taps once the main web view registered `mail:notification-tap`.
+#[cfg(windows)]
+fn flush_pending_taps(app: &AppHandle) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    if !state.main_ready.load(Ordering::SeqCst) || app.get_webview_window("main").is_none() {
+        return;
+    }
+    loop {
+        let next = {
+            let mut pending = state
+                .pending_taps
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            pending.pop_front()
+        };
+        match next {
+            Some(tap) => {
+                let _ = app.emit("mail:notification-tap", tap);
+            }
+            None => break,
+        }
+    }
+}
+
+/// Called by the main web view after it subscribed to `mail:notification-tap` (and other
+/// startup events); releases toast taps that were clicked while the window was being created.
+#[tauri::command]
+fn main_ready(app: AppHandle) {
+    #[cfg(windows)]
+    {
+        if let Some(state) = app.try_state::<AppState>() {
+            state.main_ready.store(true, Ordering::SeqCst);
+        }
+        flush_pending_taps(&app);
+    }
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
 fn err_string<E: std::fmt::Display>(error: E) -> String {
@@ -1937,12 +2122,69 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Creates the desktop main window on demand. Unlike a window declared in `tauri.conf.json`, a
+/// window built here only spins up WebView2 processes while it exists: after closing to the tray
+/// the window is destroyed and no `msedgewebview2.exe` remains until the user opens it again.
+#[cfg(not(target_os = "android"))]
+fn create_main_window(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        "main",
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title("WBS Mail")
+    .inner_size(1380.0, 880.0)
+    .min_inner_size(360.0, 560.0)
+    .center()
+    .decorations(false)
+    .shadow(true)
+    .resizable(true)
+    .transparent(true)
+    .build()?;
+    Ok(window)
+}
+
 #[cfg(not(target_os = "android"))]
 fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+        return;
+    }
+    match create_main_window(app) {
+        Ok(window) => {
+            if let Some(state) = app.try_state::<AppState>() {
+                state.main_ready.store(false, Ordering::SeqCst);
+            }
+            #[cfg(windows)]
+            {
+                // Restore the saved native backdrop and theme for the freshly created window;
+                // the logo/icon is re-applied by the web view after it loads, as at startup.
+                let prefs = app
+                    .path()
+                    .app_data_dir()
+                    .map(|dir| read_ui_prefs(&dir.join(UI_PREFS_FILE)).migrated())
+                    .unwrap_or_default();
+                let wbsglass_on = prefs
+                    .wbsglass
+                    .as_ref()
+                    .and_then(|value| value.get("on"))
+                    .and_then(|value| value.as_bool())
+                    .unwrap_or(false);
+                apply_windows_glass(
+                    app,
+                    prefs.theme.as_deref().unwrap_or("dark"),
+                    wbsglass_on,
+                );
+            }
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        Err(error) => {
+            eprintln!("WBS Mail: не удалось открыть главное окно: {error}");
+        }
     }
 }
 
@@ -2291,8 +2533,14 @@ impl UploadDraft {
 /// the web view when it finishes.
 fn spawn_sync(engine: Arc<Engine>, account_id: String, app: AppHandle) {
     tauri::async_runtime::spawn(async move {
+        // Wait for the current background/manual pass instead of skipping: that pass may have
+        // already synced this account before the local action happened, and a skipped push
+        // would then wait for the next minute tick. Passes stay sequential against the store.
+        let lock = app.state::<AppState>().sync_lock.clone();
+        let _guard = lock.lock_owned().await;
         match engine.sync_account(&account_id).await {
             Ok(report) => {
+                deliver_arrivals(&app, &report.new_arrivals);
                 let _ = app.emit("mail:synced", &report);
             }
             Err(error) => {
@@ -2429,21 +2677,32 @@ fn delete_forever(
     Ok(())
 }
 
-/// Synchronizes every account sequentially and returns a per-account report.
+/// Synchronizes every account sequentially and returns a per-account report. Waits for a running
+/// background pass so two passes never overlap; new arrivals are announced through the same
+/// native toast path as background sync.
 #[tauri::command]
-async fn sync_all(state: State<'_, AppState>) -> Result<Vec<AccountSync>, String> {
+async fn sync_all(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<AccountSync>, String> {
     let engine = state.active_engine()?;
+    let lock = state.sync_lock.clone();
+    let _guard = lock.lock().await;
     let accounts = engine.list_accounts().map_err(err_string)?;
     let mut results = Vec::with_capacity(accounts.len());
     for overview in accounts {
         let account_id = overview.account.id.clone();
         match engine.sync_account(&account_id).await {
-            Ok(report) => results.push(AccountSync {
-                account_id,
-                ok: true,
-                report: Some(report),
-                error: None,
-            }),
+            Ok(report) => {
+                deliver_arrivals(&app, &report.new_arrivals);
+                let _ = app.emit("mail:synced", &report);
+                results.push(AccountSync {
+                    account_id,
+                    ok: true,
+                    report: Some(report),
+                    error: None,
+                });
+            }
             Err(error) => results.push(AccountSync {
                 account_id,
                 ok: false,
@@ -2783,26 +3042,82 @@ fn build_translate_secrets() -> SharedSecretStore {
     }
 }
 
+/// How often the Windows background scheduler syncs all accounts while the window may be closed.
+#[cfg(windows)]
+const BACKGROUND_SYNC_PERIOD: StdDuration = StdDuration::from_secs(60);
+
+/// One quiet background pass: syncs every account sequentially if no other pass is running.
+/// Errors and per-folder problems are ignored here; the tray process keeps sleeping between
+/// passes and never pops up errors while the window is closed.
+#[cfg(windows)]
+async fn background_sync_pass(app: &AppHandle, engine: &Arc<Engine>) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let lock = state.sync_lock.clone();
+    // Background never waits for a manual pass: try_lock skips this tick instead.
+    let Ok(_guard) = lock.try_lock() else {
+        return;
+    };
+    let accounts = match engine.list_accounts() {
+        Ok(accounts) => accounts,
+        Err(_) => return,
+    };
+    for overview in accounts {
+        let account_id = overview.account.id.clone();
+        if let Ok(report) = engine.sync_account(&account_id).await {
+            deliver_arrivals(app, &report.new_arrivals);
+            let _ = app.emit("mail:synced", &report);
+        }
+    }
+}
+
+/// Long-running Windows scheduler: sync right after startup, then every 60 seconds. Does not
+/// depend on any window: the tray process alone receives mail and shows native Windows toasts.
+#[cfg(windows)]
+async fn background_sync_loop(app: AppHandle, engine: Arc<Engine>) {
+    loop {
+        background_sync_pass(&app, &engine).await;
+        tokio::time::sleep(BACKGROUND_SYNC_PERIOD).await;
+    }
+}
+
 // Exports the JNI entry points Tauri's Android runtime looks for; a no-op on desktop.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .on_window_event(|window, event| {
             #[cfg(not(target_os = "android"))]
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() != "main" {
-                    return;
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    if window.label() != "main" {
+                        return;
+                    }
+                    let state = window.app_handle().state::<AppState>();
+                    if state.quitting.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    if state.minimize_to_tray.load(Ordering::SeqCst) {
+                        // Close to tray: destroy the window completely so WebView2 processes exit
+                        // and animations stop; only the light tray process keeps running.
+                        api.prevent_close();
+                        state.main_ready.store(false, Ordering::SeqCst);
+                        let _ = window.destroy();
+                    } else {
+                        // Tray hiding is off: closing the window quits the app instead of leaving
+                        // a windowless background process behind.
+                        api.prevent_close();
+                        state.quitting.store(true, Ordering::SeqCst);
+                        window.app_handle().exit(0);
+                    }
                 }
-                let state = window.app_handle().state::<AppState>();
-                if state.quitting.load(Ordering::SeqCst) {
-                    return;
+                tauri::WindowEvent::Destroyed => {
+                    if window.label() == "main" {
+                        let state = window.app_handle().state::<AppState>();
+                        state.main_ready.store(false, Ordering::SeqCst);
+                    }
                 }
-                if state.minimize_to_tray.load(Ordering::SeqCst) {
-                    // Like WBS Kit: the close button hides the window; the process keeps running
-                    // in the tray until «Выйти» (or Task Manager) is used.
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
+                _ => {}
             }
             #[cfg(target_os = "android")]
             let _ = (window, event);
@@ -2835,25 +3150,11 @@ pub fn run() {
                 if let Err(error) = windows_toast::ensure_identity(&dir, None) {
                     eprintln!("WBS Mail: не удалось зарегистрировать Windows-уведомления: {error}");
                 }
-                // Real OS backdrop blur behind the transparent WebView (liquid glass), unless
-                // WBSGlass is on: then the desktop must show through sharply without Acrylic.
-                apply_windows_glass(
-                    app.handle(),
-                    saved_prefs.theme.as_deref().unwrap_or("dark"),
-                    wbsglass_on,
-                );
             }
             #[cfg(not(target_os = "android"))]
             {
                 if let Err(error) = setup_tray(app.handle()) {
                     eprintln!("WBS Mail: не удалось создать иконку в трее: {error}");
-                }
-                // «Запускать при входе в Windows» starts hidden in the tray; a manual launch
-                // shows the window as usual.
-                if std::env::args().any(|arg| arg == "--autostart") {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.hide();
-                    }
                 }
             }
             #[cfg(target_os = "android")]
@@ -2877,18 +3178,53 @@ pub fn run() {
                 real_support_note = Some(REAL_SUPPORT_NOTE_NON_WINDOWS.to_string());
             }
             app.manage(AppState {
-                real_engine,
+                real_engine: real_engine.clone(),
                 real_support_note,
                 translate_secrets: build_translate_secrets(),
                 oauth: Mutex::new(None),
                 oauth_counter: AtomicUsize::new(0),
                 minimize_to_tray: AtomicBool::new(minimize_to_tray),
                 quitting: AtomicBool::new(false),
+                sync_lock: Arc::new(tokio::sync::Mutex::new(())),
+                notified_messages: Mutex::new(HashSet::new()),
+                pending_taps: Mutex::new(VecDeque::new()),
+                main_ready: AtomicBool::new(false),
                 #[cfg(windows)]
                 pending_update: Mutex::new(None),
                 #[cfg(target_os = "android")]
                 pending_apk: Mutex::new(None),
             });
+            #[cfg(not(target_os = "android"))]
+            {
+                // «Запускать при входе в Windows» (--autostart) starts without any window and
+                // therefore without WebView2: only the tray process and background sync exist.
+                // A manual launch creates and shows the main window as usual.
+                let autostart = std::env::args().any(|arg| arg == "--autostart");
+                if !autostart {
+                    if let Err(error) = create_main_window(app.handle()) {
+                        eprintln!("WBS Mail: не удалось создать главное окно: {error}");
+                    }
+                }
+            }
+            #[cfg(windows)]
+            {
+                // Real OS backdrop blur behind the transparent WebView (liquid glass), unless
+                // WBSGlass is on: then the desktop must show through sharply without Acrylic.
+                // Applied only when the window exists (not on --autostart).
+                apply_windows_glass(
+                    app.handle(),
+                    saved_prefs.theme.as_deref().unwrap_or("dark"),
+                    wbsglass_on,
+                );
+                // Background mail acceptance runs in Rust regardless of any window: it wakes
+                // every 60 seconds, syncs all accounts and shows native Windows toasts.
+                if let Some(engine) = real_engine {
+                    let handle = app.handle().clone();
+                    tauri::async_runtime::spawn(background_sync_loop(handle, engine));
+                }
+            }
+            #[cfg(target_os = "android")]
+            let _ = (wbsglass_on, real_engine);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -2906,6 +3242,7 @@ pub fn run() {
             list_outbox,
             flush_outbox,
             notify_incoming_mail,
+            main_ready,
             read_local_files,
             get_autostart,
             set_autostart,
@@ -2933,8 +3270,24 @@ pub fn run() {
             fetch_remote_image,
             set_app_logo
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running WBS Mail");
+        .build(tauri::generate_context!())
+        .expect("error while building WBS Mail");
+    app.run(|app_handle, event| {
+        // Closing the last window (close-to-tray destroys it) must not end the tray process.
+        // Explicit shutdowns via quit_app/app.exit carry an exit code and are allowed through.
+        #[cfg(not(target_os = "android"))]
+        if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+            let quitting = app_handle
+                .try_state::<AppState>()
+                .map(|state| state.quitting.load(Ordering::SeqCst))
+                .unwrap_or(false);
+            if code.is_none() && !quitting {
+                api.prevent_exit();
+            }
+        }
+        #[cfg(target_os = "android")]
+        let _ = (app_handle, event);
+    });
 }
 
 #[cfg(test)]
@@ -3662,5 +4015,63 @@ mod tests {
         let data = image_data_url("image/png", &png);
         assert!(data.starts_with("data:image/png;base64,"));
         assert!(data.ends_with(&BASE64.encode(png)));
+    }
+
+    fn arrival(message_id: i64, from_name: &str, account_name: &str) -> ArrivalNotice {
+        ArrivalNotice {
+            message_id,
+            account_id: "acc-1".into(),
+            account_email: "user@example.test".into(),
+            account_name: account_name.into(),
+            account_color: "#b29aff".into(),
+            mailbox_id: "mb-inbox".into(),
+            from_name: from_name.into(),
+            from_email: "sender@example.test".into(),
+            subject: "Тема письма".into(),
+            snippet: "Короткий текст письма".into(),
+            has_attachments: false,
+        }
+    }
+
+    #[test]
+    fn arrival_toasts_respect_notifications_setting_and_dedupe_message_ids() {
+        // Notifications disabled → no toast, yet the ids are remembered so the same letters do
+        // not pop up as a backlog after notifications are enabled again.
+        let mut seen = HashSet::new();
+        let disabled = filter_new_arrivals(
+            &[arrival(101, "Алиса", "Работа"), arrival(102, "Боб", "")],
+            false,
+            &mut seen,
+        );
+        assert!(disabled.is_empty());
+        assert!(seen.contains(&101) && seen.contains(&102));
+        let enabled_later = filter_new_arrivals(&[arrival(101, "Алиса", "Работа")], true, &mut seen);
+        assert!(enabled_later.is_empty());
+
+        // Enabled → one payload per new id; a repeated id (manual + background pass) is skipped.
+        let first = filter_new_arrivals(
+            &[arrival(103, "Алиса", "Работа"), arrival(103, "Алиса", "Работа")],
+            true,
+            &mut seen,
+        );
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].message_id, 103);
+        assert_eq!(first[0].sender, "Алиса");
+        assert_eq!(first[0].mailbox, "Работа");
+        assert_eq!(first[0].subject, "Тема письма");
+        assert_eq!(first[0].mailbox_id, "mb-inbox");
+        let repeat = filter_new_arrivals(&[arrival(103, "Алиса", "Работа")], true, &mut seen);
+        assert!(repeat.is_empty());
+
+        // Empty sender/account fall back to readable labels; a non-positive id is ignored.
+        let fallback = filter_new_arrivals(
+            &[arrival(104, "", ""), arrival(0, "Никто", "Ничто")],
+            true,
+            &mut seen,
+        );
+        assert_eq!(fallback.len(), 1);
+        assert_eq!(fallback[0].sender, "sender@example.test");
+        assert_eq!(fallback[0].mailbox, "user@example.test");
+        assert!(!seen.contains(&0));
     }
 }

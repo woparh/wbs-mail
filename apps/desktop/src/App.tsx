@@ -589,12 +589,15 @@ export default function App() {
   }, []);
 
   // ----- New-mail arrivals: always real system notifications, never an in-app banner -----
-  // Android → NotificationCompat channel in MainActivity; Windows → WinRT toast via Tauri command.
+  // Android → NotificationCompat channel in MainActivity. Windows → native WinRT toasts are
+  // shown by the Rust background sync (single path for manual and background passes), so the
+  // web view deliberately does nothing here on desktop to avoid duplicate toasts.
   const bootRef = useRef<Bootstrap | null>(boot);
   bootRef.current = boot;
 
   const handleArrivals = useCallback(
     (notices: ArrivalNotice[] | undefined) => {
+      if (!isAndroid) return;
       if (!notices || notices.length === 0) return;
       const currentBoot = bootRef.current;
       for (const notice of notices) {
@@ -620,19 +623,13 @@ export default function App() {
           address: notice.account_email,
           has_attachments: notice.has_attachments,
         };
-        if (isAndroid) {
-          const permission = androidNotificationPermission();
-          setNotifPermission(permission);
-          if (permission === "granted" && postAndroidMailNotification(payload)) continue;
-          // Android without notification access: the OS cannot show anything. Ask via the
-          // system dialog once, otherwise point the user to the folder-menu toggle.
-          if (permission === "prompt") requestAndroidNotificationPermission();
-          else notify("info", "Уведомления выключены — включите их в меню папок");
-          continue;
-        }
-        void api.notifyIncomingMail(payload).catch((error) => {
-          notify("err", `Не удалось показать уведомление: ${errorText(error)}`);
-        });
+        const permission = androidNotificationPermission();
+        setNotifPermission(permission);
+        if (permission === "granted" && postAndroidMailNotification(payload)) continue;
+        // Android without notification access: the OS cannot show anything. Ask via the
+        // system dialog once, otherwise point the user to the folder-menu toggle.
+        if (permission === "prompt") requestAndroidNotificationPermission();
+        else notify("info", "Уведомления выключены — включите их в меню папок");
       }
     },
     [notify],
@@ -1035,8 +1032,16 @@ export default function App() {
       }
     })
       .then((off) => {
-        if (disposed) off();
-        else unlisten = off;
+        if (disposed) {
+          off();
+          return;
+        }
+        unlisten = off;
+        // The window may have just been recreated by a toast click: tell Rust the listener is
+        // ready so a queued `mail:notification-tap` is delivered now instead of being lost.
+        void api.mainReady().catch(() => {
+          /* not running inside Tauri */
+        });
       })
       .catch(() => {
         /* not running inside Tauri */
@@ -1234,15 +1239,17 @@ export default function App() {
   // Real mailboxes refresh on their own: right after launch, when the app returns to the
   // foreground and periodically while it is open. Manual sync buttons still show a summary toast;
   // background passes stay quiet so an offline phone does not repeat the same error every minute.
+  // Windows: mail is received by the Rust background scheduler (also with the window closed),
+  // which emits `mail:synced` to refresh an open UI, so the web view needs no timer of its own.
   useEffect(() => {
-    if (!syncAccountKey) return;
+    if (!isAndroid || !syncAccountKey) return;
     let disposed = false;
     const run = () => {
       if (disposed || document.hidden) return;
       void syncAllRef.current(true);
     };
     const first = window.setTimeout(run, 600);
-    const period = isAndroid ? 60_000 : 180_000;
+    const period = 60_000;
     const timer = window.setInterval(run, period);
     const onVisible = () => {
       if (!document.hidden) run();
