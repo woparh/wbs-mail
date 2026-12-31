@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api";
 import type { MessageDetail, TranslateProviderId } from "../types";
 import { Icon } from "../icons";
+import { translateHtml } from "../translateHtml";
 import {
   addressListText,
   displaySenderName,
   formatBytes,
+  formatCompactDate,
   formatFullDate,
   providerLabel,
 } from "../format";
@@ -44,8 +46,10 @@ interface CachedTranslation {
   already: boolean;
   /** Translated subject, or `null` when the original is kept. */
   subject: string | null;
-  /** Translated body text (empty when `already`). */
+  /** Translated body text (empty when `already`, or for HTML letters — see `html`). */
   body: string;
+  /** Translated HTML of an HTML letter: same layout and pictures, translated text nodes. */
+  html?: string;
   detected: string | null;
   provider: string;
 }
@@ -79,12 +83,20 @@ export function Reader({
   const [trWarnOpen, setTrWarnOpen] = useState(false);
   const [trDontWarn, setTrDontWarn] = useState(false);
   const trSeqRef = useRef(0);
+  const trAbortRef = useRef<AbortController | null>(null);
   const autoTriedRef = useRef<number | null>(null);
   const warnCancelRef = useRef<HTMLButtonElement>(null);
 
-  // Switching letters: restore the session cache or reset the translation state.
+  // Switching letters: stop the in-flight HTML translation and restore the session cache or
+  // reset the translation state. A letter left before its translation finished may auto-translate
+  // again next time it is opened; completed ones are already in `translationCache`.
   useEffect(() => {
     trSeqRef.current += 1;
+    trAbortRef.current?.abort();
+    trAbortRef.current = null;
+    if (autoTriedRef.current !== null && autoTriedRef.current !== messageId) {
+      autoTriedRef.current = null;
+    }
     setTrWarnOpen(false);
     setTrDontWarn(false);
     setTrError(null);
@@ -100,29 +112,81 @@ export function Reader({
     }
   }, [messageId]);
 
+  useEffect(() => () => trAbortRef.current?.abort(), []);
+
   const runTranslate = useCallback(async () => {
     if (!detail || !detail.has_body) return;
     const id = detail.summary.id;
     const bodyText = (detail.body_text ?? "").trim();
-    if (!bodyText) {
+    const emailHtml = (detail.body_html ?? "").trim();
+    if (!bodyText && !emailHtml) {
       setTrPhase("error");
       setTrError("В письме нет текста для перевода.");
       return;
     }
     const subjectText = (detail.summary.subject ?? "").trim();
     const seq = ++trSeqRef.current;
+    trAbortRef.current?.abort();
+    const abort = new AbortController();
+    trAbortRef.current = abort;
     setTrPhase("translating");
     setTrError(null);
     try {
-      const bodyRes = await api.translateText(bodyText, "ru");
-      if (trSeqRef.current !== seq) return;
-      if (bodyRes.already_target) {
+      let already = false;
+      let bodyTranslated = "";
+      let translatedHtml: string | undefined;
+      let detected: string | null = null;
+      let provider = "";
+      let usePlainFallback = !emailHtml;
+      if (emailHtml) {
+        // HTML letters are translated in place so the layout and pictures stay in the
+        // Translated view; only plain-text letters switch to the text renderer.
+        const htmlRes = await translateHtml(
+          emailHtml,
+          (text) => api.translateText(text, "ru"),
+          { signal: abort.signal },
+        );
+        if (trSeqRef.current !== seq || abort.signal.aborted) return;
+        if (htmlRes.nodes === 0) {
+          // HTML with no translatable text (for example a picture-only letter): fall back to
+          // the plain body when the backend extracted text from it.
+          if (!bodyText) {
+            setTrPhase("error");
+            setTrError("В письме нет текста для перевода.");
+            return;
+          }
+          usePlainFallback = true;
+        } else if (htmlRes.changed) {
+          translatedHtml = htmlRes.html;
+          detected = htmlRes.detected;
+          provider = htmlRes.provider ?? "";
+        } else {
+          // Nothing changed: every text node is already Russian (or untranslatable as is).
+          already = true;
+          detected = htmlRes.detected ?? "ru";
+          provider = htmlRes.provider ?? "";
+        }
+      }
+      if (usePlainFallback) {
+        const bodyRes = await api.translateText(bodyText, "ru");
+        if (trSeqRef.current !== seq || abort.signal.aborted) return;
+        if (bodyRes.already_target) {
+          already = true;
+          detected = bodyRes.detected ?? "ru";
+          provider = bodyRes.provider;
+        } else {
+          bodyTranslated = bodyRes.translated;
+          detected = bodyRes.detected;
+          provider = bodyRes.provider;
+        }
+      }
+      if (already) {
         const result: CachedTranslation = {
           already: true,
           subject: null,
           body: "",
-          detected: bodyRes.detected ?? "ru",
-          provider: bodyRes.provider,
+          detected,
+          provider,
         };
         translationCache.set(id, result);
         setTrData(result);
@@ -145,18 +209,21 @@ export function Reader({
       const result: CachedTranslation = {
         already: false,
         subject: translatedSubject,
-        body: bodyRes.translated,
-        detected: bodyRes.detected,
-        provider: bodyRes.provider,
+        body: bodyTranslated,
+        html: translatedHtml,
+        detected,
+        provider,
       };
       translationCache.set(id, result);
       setTrData(result);
       setTrPhase("done");
       setTrView("translated");
     } catch (err) {
-      if (trSeqRef.current !== seq) return;
+      if (trSeqRef.current !== seq || abort.signal.aborted) return;
       setTrPhase("error");
       setTrError(errorText(err));
+    } finally {
+      if (trAbortRef.current === abort) trAbortRef.current = null;
     }
   }, [detail]);
 
@@ -244,6 +311,8 @@ export function Reader({
     showTranslated && trData?.subject ? trData.subject : null;
   const displaySubject = translatedSubject ?? (s.subject || "(без темы)");
   const originalSubject = s.subject || "(без темы)";
+  const fullDate = formatFullDate(s.date);
+  const compactDate = formatCompactDate(s.date);
   const hasHtml = !!(detail.body_html && detail.body_html.trim());
 
   const openWarnOrTranslate = () => {
@@ -410,7 +479,13 @@ export function Reader({
             <div className="sender-main">
               <div className="sender-line">
                 <span className="sender-name">{senderName}</span>
-                <span className="sender-email">&lt;{s.from.email}&gt;</span>
+                <span className="sender-email" title={s.from.email}>
+                  &lt;{s.from.email}&gt;
+                </span>
+                <time className="sender-date" dateTime={s.date} title={fullDate}>
+                  <span className="sender-date-full">{fullDate}</span>
+                  <span className="sender-date-short">{compactDate}</span>
+                </time>
               </div>
               <div className="recipient-line">
                 <span className="recipient-key">Кому:</span> {addressListText(s.to) || "—"}
@@ -421,9 +496,6 @@ export function Reader({
                 </div>
               )}
             </div>
-            <time className="sender-date" dateTime={s.date} title={formatFullDate(s.date)}>
-              {formatFullDate(s.date)}
-            </time>
           </div>
 
           {trPhase === "translating" && (
@@ -509,17 +581,26 @@ export function Reader({
 
           <div className="mail-body">
             {showTranslated && trData ? (
-              <>
-                {hasHtml && (
-                  <div className="tr-note">
-                    <Icon name="info" size={14} />
-                    <span>Письмо переведено как текст; вёрстка — в режиме «Оригинал».</span>
+              hasHtml && trData.html ? (
+                <EmailFrame
+                  key={detail.summary.id}
+                  html={trData.html}
+                  messageId={detail.summary.id}
+                  onExternalLink={onExternalLink}
+                />
+              ) : (
+                <>
+                  {hasHtml && (
+                    <div className="tr-note">
+                      <Icon name="info" size={14} />
+                      <span>Письмо переведено как текст; вёрстка — в режиме «Оригинал».</span>
+                    </div>
+                  )}
+                  <div className="mail-text" lang="ru">
+                    <LinkifiedText text={trData.body} onLink={onExternalLink} />
                   </div>
-                )}
-                <div className="mail-text" lang="ru">
-                  <LinkifiedText text={trData.body} onLink={onExternalLink} />
-                </div>
-              </>
+                </>
+              )
             ) : detail.has_body ? (
               hasHtml ? (
                 <EmailFrame

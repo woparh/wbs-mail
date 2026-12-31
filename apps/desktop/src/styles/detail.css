@@ -126,11 +126,15 @@
 }
 .sender-date {
   flex: 0 0 auto;
+  margin-left: auto;
   padding-top: 3px;
   font-size: 11.5px;
   color: var(--text-3);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+.sender-date-short {
+  display: none;
 }
 .mail-body {
   overflow: hidden;
@@ -621,41 +625,33 @@
   .rail-btn.active::before {
     display: none;
   }
-  /* Reader bar: the six letter actions (260px) used to squeeze the folder chip to ~30px and
-     the account to zero on a 360–412px phone. Keep the title row readable: when both don't
-     fit on one line, the actions wrap onto a second row instead of crushing the chip. */
+  /* Reading a letter on a phone is a full-screen page: one compact top row with «Назад» and the
+     six letter actions (44px targets). The folder chip and account name are hidden here — the
+     list already shows the folder, and the row must not wrap into a second line that eats the
+     letter. 44 + 6×44 + 12px padding = 320px, so even a 320–360px screen fits without overflow. */
   .reader-bar {
-    flex-wrap: wrap;
-    row-gap: 4px;
+    flex-wrap: nowrap;
+    min-height: 52px;
+    gap: 0;
+    padding: 4px 6px;
   }
   .reader-bar-left {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .folder-chip {
     flex: 0 0 auto;
-    min-width: 0;
-    max-width: 150px;
+    gap: 0;
   }
-  .folder-chip-name {
-    min-width: 0;
-  }
-  .reader-account {
-    flex: 1 1 auto;
-    min-width: 0;
+  .reader-bar .folder-chip,
+  .reader-bar .reader-account {
+    display: none;
   }
   .reader-actions {
     flex: 1 1 auto;
     justify-content: flex-end;
-    gap: 4px;
+    gap: 0;
   }
-  .reader-actions .icon-btn {
-    width: 40px;
-    height: 40px;
-  }
+  .reader-actions .icon-btn,
   .reader-back {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
   .center {
     display: flex;
@@ -668,6 +664,14 @@
   }
   .workspace.reader-open .reader {
     display: flex;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .workspace.reader-open .reader::after {
+    display: none;
   }
   .reader-back {
     display: grid;
@@ -784,22 +788,99 @@
     color: var(--accent-text);
     background: color-mix(in srgb, var(--accent-2) 18%, transparent);
   }
+  /* The letter itself is a full-width sheet: no outer padding, no card inside a card. Only the
+     subject, sender and translation bar keep the 16px side inset; the HTML letter (iframe) runs
+     edge to edge so its author layout gets the whole screen width. */
   .reader-scroll {
-    padding: 16px 14px 88px;
+    padding: 8px 0 16px;
   }
   .reader-subject {
-    font-size: 20px;
+    margin: 0 16px 8px;
+    font-size: 19px;
+    line-height: 1.28;
   }
   .sender-block {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0 16px 10px;
+    padding-bottom: 10px;
+  }
+  .sender-avatar {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+  }
+  .sender-main {
+    gap: 1px;
+  }
+  .sender-line {
+    flex-wrap: nowrap;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .sender-name {
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 55%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13.5px;
+  }
+  .sender-email {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11.5px;
+    word-break: normal;
   }
   .sender-date {
     display: block;
-    flex-basis: 100%;
-    padding: 0 0 0 54px;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-left: auto;
+    padding-top: 0;
+    font-size: 11px;
+  }
+  .sender-date-full {
+    display: none;
+  }
+  .sender-date-short {
+    display: inline;
+  }
+  .recipient-line {
+    font-size: 11.5px;
   }
   .mail-body {
-    padding: 14px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .mail-body > .mail-text {
+    padding: 0 16px;
+    font-size: 15px;
+  }
+  .mail-body > .tr-note {
+    margin: 0 16px 10px;
+  }
+  .mail-body > .mail-missing {
+    padding: 0 16px;
+  }
+  .attachments {
+    margin: 14px 16px 0;
+  }
+  .reader-loading {
+    padding: 12px 16px;
   }
   .modal-backdrop {
     padding: 10px;
@@ -875,7 +956,27 @@ html[data-platform="android"] .compose-foot {
     padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   }
   html[data-platform="android"] .reader-scroll {
-    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  /* Short landscape: tighten the letter header so the paper still starts high. */
+  .reader-bar {
+    min-height: 48px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .reader-scroll {
+    padding-top: 4px;
+  }
+  .reader-subject {
+    font-size: 17px;
+    margin-bottom: 6px;
+  }
+  .sender-block {
+    margin-bottom: 8px;
+    padding-bottom: 8px;
   }
 }
 
@@ -1069,6 +1170,55 @@ html[data-platform="android"] .compose-foot {
   height: 36px;
   padding: 0 14px;
   font-size: 13px;
+}
+
+/* ----- Phone translation bar (after the base .tr-bar rules so the phone sizes win) ----- */
+@media (max-width: 780px), (max-height: 520px) and (orientation: landscape) {
+  /* Two-row layout: icon + full status text on row one, the Original/Translated toggle (or the
+     error actions) right-aligned on row two. A flex row let the toggle squeeze the text into
+     4–5 narrow lines; the grid gives the text the whole width. */
+  .tr-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 6px;
+    margin: 8px 16px 10px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    font-size: 11.5px;
+  }
+  .tr-bar.is-busy,
+  .tr-bar.is-already {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+  .tr-bar-actions,
+  .tr-toggle {
+    grid-column: 2;
+    justify-self: end;
+    margin-left: 0;
+  }
+  .tr-toggle {
+    padding: 0;
+  }
+  .tr-toggle button {
+    height: 44px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 12px;
+  }
+  .tr-bar-btn {
+    height: 44px;
+    padding: 0 14px;
+    font-size: 12.5px;
+  }
+  .tr-bar-x {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+  }
 }
 
 /* ----- Reduced motion ----- */

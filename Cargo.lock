@@ -2169,7 +2169,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-mail-cli"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "chrono",
  "clap",
@@ -2184,7 +2184,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-mail-domain"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "chrono",
  "serde",
@@ -2194,7 +2194,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-mail-protocol"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "async-imap",
  "async-trait",
@@ -2225,7 +2225,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-mail-store"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -2239,7 +2239,7 @@ dependencies = [
 
 [[package]]
 name = "wbs-mail-sync"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "async-trait",
  "chrono",

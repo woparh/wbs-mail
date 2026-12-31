@@ -30,6 +30,8 @@ interface RailProps {
   hasUpdate?: boolean;
   /** A dialog/compose/drop overlay is on top: the dock is hidden and the «Ещё» sheet must close. */
   overlayOpen?: boolean;
+  /** A letter is open: on a phone the dock is hidden, so its «Ещё» sheet must close as well. */
+  readerOpen?: boolean;
 }
 
 /** Floating icon dock ported from WBS Kit's «Aurora Dock» hub shell. */
@@ -44,13 +46,14 @@ export function Rail({
   hasWhatsNew = false,
   hasUpdate = false,
   overlayOpen = false,
+  readerOpen = false,
 }: RailProps) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (overlayOpen) setMoreOpen(false);
-  }, [overlayOpen]);
+    if (overlayOpen || readerOpen) setMoreOpen(false);
+  }, [overlayOpen, readerOpen]);
 
   useEffect(() => {
     if (!moreOpen) return;

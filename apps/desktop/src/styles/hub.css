@@ -2382,6 +2382,34 @@ html[data-platform="windows"][data-theme="light"] .hub-root.app-bg {
   .hub-root .toast {
     bottom: calc(82px + env(safe-area-inset-bottom, 0px));
   }
+  /* Full-screen reading on a phone: the letter owns the whole screen — the dock is gone, the
+     page loses its outer gutters and the toast sits just above the bottom safe area. */
+  .hub-root.reader-active .hub-body {
+    padding: 0;
+  }
+  .hub-root.reader-active .content.content--mail {
+    padding: 0;
+  }
+  .hub-root.reader-active .rail,
+  .hub-root.reader-active .rail-more-menu,
+  .hub-root.reader-active .rail-more-back {
+    display: none;
+  }
+  /* The update banner sits outside .workspace (and above the reading page): hide it while a
+     letter is open so it neither covers the letter nor sits under the Android status bar. */
+  .hub-root.reader-active .upd-strip {
+    display: none;
+  }
+  .hub-root.reader-active .toast {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  /* Android edge-to-edge: the reading page keeps only the safe-area insets (no status-bar or
+     cutout overlap), everything else is the letter itself. The reader-active rules above
+     (specificity 0,3,0 / 0,4,0) already beat the Android hub-body/content paddings. */
+  html[data-platform="android"] .hub-root .workspace.reader-open {
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0
+      env(safe-area-inset-left, 0px);
+  }
 }
 @media (max-width: 720px) {
   .hub-root .gh-star {

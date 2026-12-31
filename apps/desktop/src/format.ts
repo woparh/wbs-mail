@@ -107,6 +107,16 @@ export function formatFullDate(value: string): string {
   return `${day} ${month} ${year}, ${time}`;
 }
 
+/** Short timestamp for the phone reader: "28 дек, 13:31"; other years keep the year. */
+export function formatCompactDate(value: string, now = new Date()): string {
+  const date = parseDate(value);
+  const time = date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  if (date.getFullYear() === now.getFullYear()) {
+    return `${date.getDate()} ${MONTHS_SHORT[date.getMonth()]}, ${time}`;
+  }
+  return `${date.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit" })}, ${time}`;
+}
+
 /** Short relative "только что / 5 мин назад" for the sync status. */
 export function formatRelative(value: string | null, now = new Date()): string {
   if (!value) return "ещё не синхронизировался";

@@ -1903,7 +1903,9 @@ export default function App() {
   );
 
   return (
-    <div className={`app-bg hub-root${overlayOpen ? " has-overlay" : ""}`}>
+    <div
+      className={`app-bg hub-root${overlayOpen ? " has-overlay" : ""}${tab === "mail" && selected && detail ? " reader-active" : ""}`}
+    >
       {snow && !isAndroid && (
         <div className="snow-layer" aria-hidden="true">
           <i />
@@ -1926,6 +1928,7 @@ export default function App() {
           hasWhatsNew={whatsNewSeen !== boot.version}
           hasUpdate={Boolean(updateInfo?.available)}
           overlayOpen={overlayOpen}
+          readerOpen={tab === "mail" && Boolean(selected)}
         />
 
         <main
