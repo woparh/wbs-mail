@@ -7,7 +7,7 @@
 <p align="center">
   <b>All your mailboxes — in one calm window.</b><br>
   One feed, search, threads, attachments and notifications — on Windows and Android.<br>
-  <sub>A <a href="https://wopblockstudio.ru">WopBlockStudio</a> (WBS) product · version 0.2.5</sub>
+  <sub>A <a href="https://wopblockstudio.ru">WopBlockStudio</a> (WBS) product · version 0.2.6</sub>
 </p>
 
 <p align="center">
@@ -121,17 +121,17 @@ Ready builds are on the [Releases](https://github.com/woparh/wbs-mail/releases/l
 
 | file | what it is |
 |---|---|
-| `WBS-Mail-0.2.5-x64-setup.exe` | Windows 10/11 x64: WBS-style setup wizard — install folder, desktop and Start menu shortcuts, licence, progress; uninstall via Apps |
-| `wbs-mail-0.2.5-universal.apk` | Android 0.2.5 release build — **one APK for all phones and tablets**: arm64-v8a + armeabi-v7a (32-bit ARM) + x86_64; about 28 MB instead of ~60 MB in 0.1.9 |
-| `wbs-mail-0.2.5-from-0.2.4.patch` | delta-update patch for Android (0.2.4 → 0.2.5), downloaded by the app instead of the full APK |
+| `WBS-Mail-0.2.6-x64-setup.exe` | Windows 10/11 x64: WBS-style setup wizard — install folder, desktop and Start menu shortcuts, licence, progress; uninstall via Apps |
+| `wbs-mail-0.2.6-universal.apk` | Android 0.2.6 release build — **one APK for all phones and tablets**: arm64-v8a + armeabi-v7a (32-bit ARM) + x86_64; about 28 MB instead of ~60 MB in 0.1.9 |
+| `wbs-mail-0.2.6-from-0.2.5.patch` | delta-update patch for Android (0.2.5 → 0.2.6), downloaded by the app instead of the full APK |
 | `latest.json`, `*.sig` | Windows auto-update files downloaded by the app itself |
 | `android.json` | Android auto-update manifest (version, SHA-256, patch), downloaded by the app itself |
 
-The 0.2.5 build lives in the [v0.2.5 release](https://github.com/woparh/wbs-mail/releases/tag/v0.2.5) — a phone update: the setup wizard adapts to the keyboard, the field and its label stay in view, an empty password error is visible at once, and Back on step 2 returns to the provider choice with the address kept; large system fonts no longer break the layout, buttons in the light theme are higher-contrast, and the phone dock is bigger (44–46 px), with "What's new" opening from the top. On Windows: the same high-contrast buttons, legal documents above the window, shorter translation provider labels in Settings and scroll-to-top on tab change. The previous release is [v0.2.4](https://github.com/woparh/wbs-mail/releases/tag/v0.2.4): WBSGlass is transparent again, built by the same Tauri rules as in 0.2.2. The 0.1.9 APK remains in the [v0.1.9 release](https://github.com/woparh/wbs-mail/releases/tag/v0.1.9). The 0.2.5 APK is a release build signed with the same key: it installs over 0.1.6–0.2.4 and keeps settings and accounts.
+The 0.2.6 build lives in the [v0.2.6 release](https://github.com/woparh/wbs-mail/releases/tag/v0.2.6) — a link and translation fix: plain-text web addresses in letters are clickable again and open in the browser, the “Reply to user →” mailto button opens the built-in new-letter form with its fields filled in, and the Reply button honours Reply-To. A letter with a Russian service header and English body no longer gets the “already in Russian” banner — the English lines and subject are translated, and the MyMemory fallback works again when Google rate-limits requests. The previous release is [v0.2.5](https://github.com/woparh/wbs-mail/releases/tag/v0.2.5): friendlier on the phone — the setup wizard works with the keyboard and large system fonts no longer break the layout. The 0.2.6 APK is a release build signed with the same key: it installs over 0.1.6–0.2.5 keeping settings and mailboxes.
 
 **Requirements:** Windows 10/11 x64 with WebView2 (already included in Windows 11) or Android 8+.
 
-Android ships as one universal APK — `wbs-mail-0.2.5-universal.apk`: it contains arm64-v8a, 32-bit ARM and x86_64, so it fits any phone or tablet (Android 8+) and the emulator; there is no architecture to choose. The APK is aligned for 16 KB memory pages (Android 15/16). Starting with 0.2.1 the app can install updates from a patch (`patch` in `android.json`): the 0.2.4 → 0.2.5 update arrives as a patch, while 0.2.3 and older download the full APK.
+Android ships as one universal APK — `wbs-mail-0.2.6-universal.apk`: it contains arm64-v8a, 32-bit ARM and x86_64, so it fits any phone or tablet (Android 8+) and the emulator; there is no architecture to choose. The APK is aligned for 16 KB memory pages (Android 15/16). Starting with 0.2.1 the app can install updates from a patch (`patch` in `android.json`): the 0.2.5 → 0.2.6 update arrives as a patch, while 0.2.4 and older download the full APK.
 
 On first launch accept the terms (licence, privacy policy and user agreement) once — updates no longer ask again — then choose a mail provider, enter your address and an app password — WBS Mail verifies the login and shows your mail in one feed. For Yandex, enable IMAP and note that a new app password starts working in 2–3 hours; for Mail.ru/VK, link a phone and create an external-app password with full mail access; Outlook and Microsoft 365 require browser sign-in and are not available yet without a configured OAuth client. On Android the official-page button works too, while browser sign-in is not supported on phones yet.
 
@@ -144,7 +144,7 @@ cd apps\desktop
 npm install
 npm run tauri dev        # run the window with hot reload
 npm run tauri build -- --bundles nsis   # NSIS payload → src-tauri\target\release\bundle\nsis
-node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.2.5-x64-setup.exe
+node installer\build-installer.mjs --out ..\..\artifacts\WBS-Mail-0.2.6-x64-setup.exe
 ```
 
 The WBS Kit-style Windows setup wizard (WPF) wraps the NSIS payload: `apps/desktop/installer/build-installer.mjs` compiles the shell, appends the NSIS payload and, when `TAURI_SIGNING_PRIVATE_KEY` is set (key path or base64), signs the outer exe. The signature in `latest.json` must belong to this outer wizard.

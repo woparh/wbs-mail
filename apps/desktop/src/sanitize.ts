@@ -10,6 +10,8 @@
 // arrive (or when they cannot be loaded) a compact placeholder of the same size keeps the table
 // layout intact.
 
+import { findTextLinks } from "./links";
+
 const ALLOWED_TAGS = new Set([
   "a",
   "abbr",
@@ -470,11 +472,46 @@ function cleanDocument(doc: Document): SanitizedEmail {
       element.setAttribute("rel", "noopener noreferrer nofollow");
     }
   }
+  linkifyTextNodes(doc);
   return {
     html: body.innerHTML,
     css: cssParts.length ? sanitizeCss(cssParts.join("\n")) : "",
     bodyAttrs,
   };
+}
+
+/**
+ * Turns bare `http(s)://…` URLs in the letter text into links (support letters and notifications
+ * often send the address as plain text). Text inside existing links is left untouched; URLs that
+ * are already inside `<a>` keep their original href.
+ */
+function linkifyTextNodes(doc: Document): void {
+  const body = doc.body;
+  if (!body) return;
+  const walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  for (const node of nodes) {
+    const parent = node.parentElement;
+    if (!parent || parent.closest("a")) continue;
+    const text = node.nodeValue ?? "";
+    const links = findTextLinks(text, { mailto: false });
+    if (links.length === 0) continue;
+    const fragment = doc.createDocumentFragment();
+    let last = 0;
+    for (const link of links) {
+      if (link.start > last) fragment.append(doc.createTextNode(text.slice(last, link.start)));
+      const anchor = doc.createElement("a");
+      anchor.setAttribute("href", link.href);
+      anchor.setAttribute("target", "_blank");
+      anchor.setAttribute("rel", "noopener noreferrer nofollow");
+      anchor.textContent = text.slice(link.start, link.end);
+      fragment.append(anchor);
+      last = link.end;
+    }
+    if (last < text.length) fragment.append(doc.createTextNode(text.slice(last)));
+    node.replaceWith(fragment);
+  }
 }
 
 /** Parses and sanitizes a message body: inner HTML, safe CSS and the body attributes. */

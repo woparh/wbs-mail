@@ -15,6 +15,7 @@ import {
   translateServiceLabel,
 } from "../translate";
 import { EmailFrame } from "./EmailFrame";
+import { LinkifiedText } from "./LinkifiedText";
 import { SenderAvatar } from "./SenderAvatar";
 
 interface ReaderProps {
@@ -516,7 +517,7 @@ export function Reader({
                   </div>
                 )}
                 <div className="mail-text" lang="ru">
-                  {trData.body}
+                  <LinkifiedText text={trData.body} onLink={onExternalLink} />
                 </div>
               </>
             ) : detail.has_body ? (
@@ -528,7 +529,9 @@ export function Reader({
                   onExternalLink={onExternalLink}
                 />
               ) : (
-                <div className="mail-text">{detail.body_text}</div>
+                <div className="mail-text">
+                  <LinkifiedText text={detail.body_text} onLink={onExternalLink} />
+                </div>
               )
             ) : (
               <div className="mail-missing">

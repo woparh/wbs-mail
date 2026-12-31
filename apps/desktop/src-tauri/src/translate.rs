@@ -338,12 +338,13 @@ async fn google_gtx_chunk(
     client: &reqwest::Client,
     chunk: &str,
     target: &str,
+    source: Option<&str>,
 ) -> Result<(String, Option<String>), String> {
     let url = reqwest::Url::parse_with_params(
         GOOGLE_FREE_URL,
         &[
             ("client", "gtx"),
-            ("sl", "auto"),
+            ("sl", source.unwrap_or("auto")),
             ("tl", target),
             ("dt", "t"),
             ("q", chunk),
@@ -358,6 +359,7 @@ async fn google_free_translate(
     client: &reqwest::Client,
     text: &str,
     target: &str,
+    source: Option<&str>,
 ) -> Result<TranslateResult, String> {
     let chunks = split_chunks(text, GOOGLE_FREE_MAX_CHARS);
     let mut translated = String::new();
@@ -368,7 +370,7 @@ async fn google_free_translate(
             translated.push_str(chunk);
             continue;
         }
-        match google_gtx_chunk(client, chunk, target).await {
+        match google_gtx_chunk(client, chunk, target, source).await {
             Ok((piece, lang)) => {
                 if detected.is_none() {
                     detected = lang;
@@ -390,7 +392,28 @@ async fn google_free_translate(
         });
     }
 
-    // Fallback: MyMemory (free, no key). It accepts at most ~500 bytes of `q` per request.
+    // Fallback: MyMemory (free, no key). It accepts at most ~500 bytes of `q` per request and
+    // rejects the `auto` source language, so the source is explicit (`en` for Latin words).
+    let fallback_lang = match fallback_source(text, source, target) {
+        FallbackSource::AlreadyTarget => {
+            // The script of the text is the target one and there is nothing to translate.
+            return Ok(TranslateResult {
+                translated: text.to_string(),
+                detected: Some(target.to_string()),
+                provider: "google_free".into(),
+                already_target: false,
+            });
+        }
+        FallbackSource::Unknown => {
+            // Neither Latin nor the target script (e.g. Chinese) — guessing a source would either
+            // invent a language or return the text unchanged as if it were already translated.
+            return Err(
+                "Не удалось связаться с сервисом перевода. Проверьте интернет и попробуйте снова."
+                    .into(),
+            );
+        }
+        FallbackSource::Lang(lang) => lang,
+    };
     let chunks = split_chunks_bytes(text, MYMEMORY_MAX_BYTES);
     let mut translated = String::new();
     for chunk in &chunks {
@@ -398,12 +421,10 @@ async fn google_free_translate(
             translated.push_str(chunk);
             continue;
         }
+        let pair = format!("{fallback_lang}|{target}");
         let url = reqwest::Url::parse_with_params(
             MYMEMORY_URL,
-            &[
-                ("q", chunk.as_str()),
-                ("langpair", &format!("auto|{target}")[..]),
-            ],
+            &[("q", chunk.as_str()), ("langpair", &pair[..])],
         )
         .map_err(|_| unexpected_answer())?;
         let raw = get_text(client, url).await.map_err(|_| {
@@ -413,12 +434,28 @@ async fn google_free_translate(
         let (piece, _) = parse_mymemory(&raw)?;
         translated.push_str(&piece);
     }
-    Ok(TranslateResult {
-        translated,
-        detected: None,
-        provider: "mymemory".into(),
-        already_target: false,
-    })
+    Ok(mymemory_result(translated, text, target))
+}
+
+/// MyMemory cannot report the detected language. When it returned the text unchanged (for
+/// example a Russian letter with a Latin brand name), report "already in the target language"
+/// instead of showing the same text as a successful translation.
+fn mymemory_result(translated: String, source_text: &str, target: &str) -> TranslateResult {
+    if same_text(&translated, source_text) {
+        TranslateResult {
+            translated: String::new(),
+            detected: Some(target.to_string()),
+            provider: "mymemory".into(),
+            already_target: true,
+        }
+    } else {
+        TranslateResult {
+            translated,
+            detected: None,
+            provider: "mymemory".into(),
+            already_target: false,
+        }
+    }
 }
 
 async fn google_cloud_translate(
@@ -426,6 +463,7 @@ async fn google_cloud_translate(
     key: &str,
     text: &str,
     target: &str,
+    source: Option<&str>,
 ) -> Result<TranslateResult, String> {
     let chunks = split_chunks(text, BATCH_MAX_CHARS);
     let mut translated = String::new();
@@ -436,7 +474,10 @@ async fn google_cloud_translate(
             continue;
         }
         let url = format!("{GOOGLE_CLOUD_URL}?key={}", urlencode(key));
-        let payload = json!({ "q": [chunk], "target": target, "format": "text" });
+        let mut payload = json!({ "q": [chunk], "target": target, "format": "text" });
+        if let Some(source) = source {
+            payload["source"] = json!(source);
+        }
         let raw = post_json(client, &url, None, &payload).await?;
         let (piece, lang) = parse_google_cloud(&raw)?;
         if detected.is_none() {
@@ -458,6 +499,7 @@ async fn yandex_cloud_translate(
     folder_id: &str,
     text: &str,
     target: &str,
+    source: Option<&str>,
 ) -> Result<TranslateResult, String> {
     if folder_id.trim().is_empty() {
         return Err(
@@ -474,11 +516,14 @@ async fn yandex_cloud_translate(
             translated.push_str(chunk);
             continue;
         }
-        let payload = json!({
+        let mut payload = json!({
             "folderId": folder_id.trim(),
             "texts": [chunk],
             "targetLanguageCode": target,
         });
+        if let Some(source) = source {
+            payload["sourceLanguageCode"] = json!(source);
+        }
         let raw = post_json(client, YANDEX_CLOUD_URL, Some(("Authorization", &auth)), &payload).await?;
         let (piece, lang) = parse_yandex_cloud(&raw)?;
         if detected.is_none() {
@@ -499,6 +544,7 @@ async fn deepl_translate(
     key: &str,
     text: &str,
     target: &str,
+    source: Option<&str>,
 ) -> Result<TranslateResult, String> {
     let url = if key.trim().ends_with(":fx") {
         DEEPL_FREE_URL
@@ -514,7 +560,10 @@ async fn deepl_translate(
             translated.push_str(chunk);
             continue;
         }
-        let payload = json!({ "text": [chunk], "target_lang": target.to_ascii_uppercase() });
+        let mut payload = json!({ "text": [chunk], "target_lang": target.to_ascii_uppercase() });
+        if let Some(source) = source {
+            payload["source_lang"] = json!(source.to_ascii_uppercase());
+        }
         let raw = post_json(client, url, Some(("Authorization", &auth)), &payload).await?;
         let (piece, lang) = parse_deepl(&raw)?;
         if detected.is_none() {
@@ -539,6 +588,125 @@ fn urlencode(value: &str) -> String {
         .to_string()
 }
 
+/// Collapses whitespace: a translator that only reformatted the same text did not translate it.
+fn normalize_ws(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn same_text(left: &str, right: &str) -> bool {
+    normalize_ws(left) == normalize_ws(right)
+}
+
+/// True when `text` contains a mostly-Latin word worth translating. URLs, `mailto:` links and
+/// e-mail addresses are ignored: mixed letters (a Russian service wrapper around an English
+/// message) need a second pass, but links alone must not make a Russian letter look foreign.
+pub fn has_latin_words(text: &str) -> bool {
+    text.split_whitespace().any(|raw| {
+        let token = raw.trim_matches(|ch: char| !ch.is_alphanumeric());
+        if token.is_empty()
+            || token.contains("://")
+            || token.contains('@')
+            || token.starts_with("www.")
+        {
+            return false;
+        }
+        let latin = token.chars().filter(|ch| ch.is_ascii_alphabetic()).count();
+        let cyrillic = token
+            .chars()
+            .filter(|ch| ('\u{0400}'..='\u{04FF}').contains(ch))
+            .count();
+        latin >= 2 && latin >= cyrillic
+    })
+}
+
+/// A letter is "already in the target language" only when the provider detected the target
+/// language AND returned the text unchanged. A provider may detect Russian on a mixed letter and
+/// leave its English lines intact — that is not a translation.
+fn is_already_target(result: &TranslateResult, source_text: &str, target: &str) -> bool {
+    result.detected.as_deref() == Some(target) && same_text(&result.translated, source_text)
+}
+
+/// True when the majority script of `text` matches the writing system of `target` (Cyrillic for
+/// Russian/Ukrainian/…, Latin otherwise). Used only to recognise "nothing to translate" when the
+/// main provider is unavailable; an unknown script (Chinese, Arabic, …) must not be called Russian.
+fn script_matches_target(text: &str, target: &str) -> bool {
+    let mut cyrillic = 0usize;
+    let mut latin = 0usize;
+    let mut other = 0usize;
+    for ch in text.chars() {
+        if ('\u{0400}'..='\u{04FF}').contains(&ch) {
+            cyrillic += 1;
+        } else if ch.is_ascii_alphabetic() {
+            latin += 1;
+        } else if ch.is_alphabetic() {
+            other += 1;
+        }
+    }
+    let base = target.split('-').next().unwrap_or(target);
+    let target_is_cyrillic = matches!(
+        base,
+        "ru" | "uk" | "bg" | "be" | "sr" | "mk" | "kk" | "ky" | "tg" | "mn"
+    );
+    if target_is_cyrillic {
+        cyrillic > 0 && cyrillic >= latin && cyrillic >= other
+    } else {
+        latin > 0 && latin >= cyrillic && latin >= other
+    }
+}
+
+/// What source language the MyMemory fallback can use without guessing wrongly.
+enum FallbackSource {
+    /// Explicit source language for `langpair`.
+    Lang(String),
+    /// The text is already in the target script and needs no translation.
+    AlreadyTarget,
+    /// The script is neither Latin nor the target one — guessing a source is not safe.
+    Unknown,
+}
+
+/// Source language for the MyMemory fallback, which rejects `auto`. Latin words (an English
+/// message inside a Russian wrapper, an English letter) are sent as `en`; a letter in the target
+/// script is reported as already translated; any other script is left to an honest network error.
+fn fallback_source(text: &str, source: Option<&str>, target: &str) -> FallbackSource {
+    if let Some(source) = source {
+        return FallbackSource::Lang(source.to_string());
+    }
+    if has_latin_words(text) {
+        return FallbackSource::Lang("en".to_string());
+    }
+    if script_matches_target(text, target) {
+        FallbackSource::AlreadyTarget
+    } else {
+        FallbackSource::Unknown
+    }
+}
+
+async fn translate_once(
+    client: &reqwest::Client,
+    provider: TranslateProvider,
+    key: Option<&str>,
+    folder_id: Option<&str>,
+    text: &str,
+    target: &str,
+    source: Option<&str>,
+) -> Result<TranslateResult, String> {
+    match provider {
+        TranslateProvider::GoogleFree => google_free_translate(client, text, target, source).await,
+        TranslateProvider::GoogleCloud => {
+            let key = require_key(key, provider)?;
+            google_cloud_translate(client, key, text, target, source).await
+        }
+        TranslateProvider::YandexCloud => {
+            let key = require_key(key, provider)?;
+            yandex_cloud_translate(client, key, folder_id.unwrap_or(""), text, target, source).await
+        }
+        TranslateProvider::DeepL => {
+            let key = require_key(key, provider)?;
+            deepl_translate(client, key, text, target, source).await
+        }
+    }
+}
+
 /// Translates `text` with the selected provider. The text is trimmed; an empty text, a text over
 /// [`MAX_TEXT_CHARS`] characters and missing keys are rejected before any network request.
 pub async fn translate_with(
@@ -557,22 +725,21 @@ pub async fn translate_with(
     }
     let target = normalize_target(target);
     let client = http_client()?;
-    let mut result = match provider {
-        TranslateProvider::GoogleFree => google_free_translate(&client, text, &target).await?,
-        TranslateProvider::GoogleCloud => {
-            let key = require_key(key, provider)?;
-            google_cloud_translate(&client, key, text, &target).await?
+    let mut result = translate_once(&client, provider, key, folder_id, text, &target, None).await?;
+    if is_already_target(&result, text, &target) {
+        // The provider saw the whole letter as Russian and changed nothing. If it still has
+        // Latin words (an English message inside a Russian service wrapper), retry once with an
+        // explicit source language so those lines are translated instead of declaring the whole
+        // letter Russian.
+        if has_latin_words(text) {
+            if let Ok(retry) =
+                translate_once(&client, provider, key, folder_id, text, &target, Some("en")).await
+            {
+                if !same_text(&retry.translated, text) {
+                    return Ok(retry);
+                }
+            }
         }
-        TranslateProvider::YandexCloud => {
-            let key = require_key(key, provider)?;
-            yandex_cloud_translate(&client, key, folder_id.unwrap_or(""), text, &target).await?
-        }
-        TranslateProvider::DeepL => {
-            let key = require_key(key, provider)?;
-            deepl_translate(&client, key, text, &target).await?
-        }
-    };
-    if result.detected.as_deref() == Some(target.as_str()) {
         result.already_target = true;
         result.translated.clear();
     }
@@ -722,5 +889,100 @@ mod tests {
     fn decode_entities_handles_ampersand_last() {
         assert_eq!(decode_entities("&amp;lt;"), "&lt;");
         assert_eq!(decode_entities("5 &lt; 6 &amp;&amp; 7 &gt; 6"), "5 < 6 && 7 > 6");
+    }
+
+    #[test]
+    fn latin_words_find_foreign_text_but_ignore_links() {
+        assert!(has_latin_words("Hello http://wopblockstudio.ru/fekal0911 Admin"));
+        assert!(has_latin_words("Hi http://example.test/x Owner"));
+        assert!(has_latin_words("Сообщение пользователя\nHi there"));
+        assert!(has_latin_words("WBS Mail"));
+        assert!(!has_latin_words("http://wopblockstudio.ru/fekal0911"));
+        assert!(!has_latin_words("user@example.test mailto:user@example.test"));
+        assert!(!has_latin_words("Обращение в поддержку: Общий вопрос"));
+        assert!(!has_latin_words("Привет, «WBS»-почта уже тут"));
+    }
+
+    #[test]
+    fn same_text_ignores_only_whitespace_changes() {
+        assert!(same_text("Привет,\n\n мир!", "  Привет, мир! "));
+        assert!(!same_text("Hello", "Привет"));
+        assert!(!same_text("Hello http://a.test", "Привет http://a.test"));
+    }
+
+    #[test]
+    fn fallback_source_never_sends_auto_to_mymemory() {
+        let lang = |result: FallbackSource| match result {
+            FallbackSource::Lang(value) => Some(value),
+            FallbackSource::AlreadyTarget => Some("<already>".to_string()),
+            FallbackSource::Unknown => None,
+        };
+        assert_eq!(lang(fallback_source("Hello world", None, "ru")).as_deref(), Some("en"));
+        assert_eq!(
+            lang(fallback_source("Привет, мир", None, "ru")).as_deref(),
+            Some("<already>")
+        );
+        // A Russian letter with a Latin abbreviation is sent as English, not declared already.
+        assert_eq!(lang(fallback_source("Привет, PDF!", None, "ru")).as_deref(), Some("en"));
+        // Chinese is neither Latin nor Cyrillic: no guessed language and no fake "already".
+        assert_eq!(lang(fallback_source("你好世界", None, "ru")), None);
+        assert_eq!(lang(fallback_source("Привет, мир", Some("uk"), "ru")).as_deref(), Some("uk"));
+        assert!(has_latin_words("Hello http://example.test/x Owner"));
+    }
+
+    #[test]
+    fn script_matches_target_checks_the_writing_system() {
+        assert!(script_matches_target("Привет, Андрей! Это письмо.", "ru"));
+        assert!(script_matches_target("Привет, PDF и WBS", "ru"));
+        assert!(script_matches_target("Hello world", "en"));
+        assert!(!script_matches_target("Hello world", "ru"));
+        assert!(!script_matches_target("你好世界", "ru"));
+        assert!(!script_matches_target("", "ru"));
+    }
+
+    #[test]
+    fn mymemory_unchanged_text_is_reported_as_already_target() {
+        let same = mymemory_result("Привет, PDF".into(), "Привет,  PDF", "ru");
+        assert!(same.already_target);
+        assert!(same.translated.is_empty());
+        let changed = mymemory_result("Привет, мир".into(), "Hello world", "ru");
+        assert!(!changed.already_target);
+        assert_eq!(changed.translated, "Привет, мир");
+        assert_eq!(changed.provider, "mymemory");
+    }
+
+    #[test]
+    fn already_target_requires_detected_target_and_unchanged_text() {
+        let unchanged = TranslateResult {
+            translated: "Привет, мир!".into(),
+            detected: Some("ru".into()),
+            provider: "google_free".into(),
+            already_target: false,
+        };
+        assert!(is_already_target(&unchanged, "Привет,  мир!", "ru"));
+        // Mixed letter detected as Russian, but the provider did translate something.
+        let changed = TranslateResult {
+            translated: "Привет http://a.test Админ".into(),
+            detected: Some("ru".into()),
+            provider: "google_free".into(),
+            already_target: false,
+        };
+        assert!(!is_already_target(&changed, "Hello http://a.test Admin", "ru"));
+        // English letter: detected is not the target.
+        let english = TranslateResult {
+            translated: "Привет".into(),
+            detected: Some("en".into()),
+            provider: "google_free".into(),
+            already_target: false,
+        };
+        assert!(!is_already_target(&english, "Hello", "ru"));
+        // MyMemory does not report the detected language at all.
+        let no_lang = TranslateResult {
+            translated: "Привет".into(),
+            detected: None,
+            provider: "mymemory".into(),
+            already_target: false,
+        };
+        assert!(!is_already_target(&no_lang, "Привет", "ru"));
     }
 }

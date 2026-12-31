@@ -4,6 +4,7 @@ import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api, errorText } from "./api";
+import { parseMailto, type MailtoDraft } from "./links";
 import {
   GITHUB_RELEASES_ALL_URL,
   GITHUB_RELEASES_URL,
@@ -1608,7 +1609,7 @@ export default function App() {
 
   // ----- Compose / send -----
   const openCompose = useCallback(
-    (replyTo?: MessageDetail) => {
+    (replyTo?: MessageDetail, mailto?: MailtoDraft) => {
       if (!boot || boot.accounts.length === 0) {
         notify("info", "Нет подключённых ящиков.");
         return;
@@ -1623,13 +1624,25 @@ export default function App() {
         }
         setCompose({
           accountId: s.account_id,
-          to: s.from.email,
+          // A letter with Reply-To (support forms, mailings) must be answered at that address.
+          to: replyTo.reply_to?.email || s.from.email,
           cc: "",
           subject,
           body: "",
           inReplyTo: replyTo.message_id_header,
           references,
           mode: "reply",
+        });
+      } else if (mailto) {
+        setCompose({
+          accountId: accountFilter ?? boot.accounts[0].account.id,
+          to: mailto.to,
+          cc: mailto.cc,
+          subject: mailto.subject,
+          body: mailto.body,
+          inReplyTo: null,
+          references: [],
+          mode: "new",
         });
       } else {
         setCompose({
@@ -1803,10 +1816,22 @@ export default function App() {
     [notify, refreshAfterAction],
   );
 
-  /** Opens a link from a letter in the system browser (http/https only; never inside the app). */
+  /**
+   * Handles a link from a letter: http(s) opens in the system browser (never inside the app),
+   * mailto: pre-fills a new letter to that address in the built-in compose form.
+   */
   const onExternalLink = useCallback(
     (href: string) => {
       const url = href.trim();
+      if (/^mailto:/i.test(url)) {
+        const draft = parseMailto(url);
+        if (draft) {
+          openCompose(undefined, draft);
+          return;
+        }
+        notify("info", `Ссылка из письма не открыта: ${url}`);
+        return;
+      }
       if (!/^https?:\/\//i.test(url)) {
         notify("info", `Ссылка из письма не открыта: ${url}`);
         return;
@@ -1815,7 +1840,7 @@ export default function App() {
         notify("err", `Не удалось открыть ссылку: ${errorText(error)}`);
       });
     },
-    [notify],
+    [notify, openCompose],
   );
 
   // ----- Splash / bootstrap error -----
